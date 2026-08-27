@@ -203,10 +203,10 @@ onMounted(() => {
         :key="stack.name"
         class="card-base overflow-hidden"
       >
-        <!-- Stack Header -->
-        <div class="p-4 bg-neutral-50/80 dark:bg-neutral-950/60 border-b border-neutral-200 dark:border-neutral-800 flex items-center justify-between gap-4 flex-wrap">
+        <!-- Stack Header: 3-column aligned layout so ports line up vertically across all stacks -->
+        <div class="p-4 bg-neutral-50/80 dark:bg-neutral-950/60 border-b border-neutral-200 dark:border-neutral-800 grid grid-cols-1 md:grid-cols-[260px_1fr_auto] lg:grid-cols-[300px_1fr_auto] items-center gap-4">
           
-          <!-- Left: Stack Title & Running status -->
+          <!-- Column 1: Stack Title & Running status (Left fixed width) -->
           <div 
             @click="toggleCollapse(stack.name)"
             class="flex items-center gap-2.5 cursor-pointer select-none group min-w-0"
@@ -217,36 +217,36 @@ onMounted(() => {
             />
             <div class="min-w-0">
               <div class="flex items-center gap-2">
-                <span class="font-bold text-sm text-neutral-900 dark:text-white font-mono truncate">{{ stack.name }}</span>
+                <span class="font-bold text-sm text-neutral-900 dark:text-white font-mono truncate" :title="stack.name">{{ stack.name }}</span>
                 <span class="px-2 py-0.5 rounded-full text-[10px] font-mono font-medium whitespace-nowrap" :class="stack.running === stack.total ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20' : 'bg-neutral-200 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-400'">
                   {{ stack.running }}/{{ stack.total }} 运行中
                 </span>
               </div>
-              <p v-if="stack.workingDir" class="text-[11px] text-neutral-400 font-mono mt-0.5 truncate max-w-xs md:max-w-sm">
+              <p v-if="stack.workingDir" class="text-[11px] text-neutral-400 font-mono mt-0.5 truncate max-w-[240px]" :title="stack.workingDir">
                 {{ stack.workingDir }}
               </p>
             </div>
           </div>
 
-          <!-- Center: Host Ports Preview -->
-          <div class="flex-1 flex items-center justify-center min-w-[140px] px-2">
-            <div v-if="getStackPorts(stack).length > 0" class="flex items-center gap-1.5 flex-wrap justify-center">
+          <!-- Column 2: Host Ports (Cleanly Left-Aligned, vertically aligned across all stacks!) -->
+          <div class="flex items-center gap-1.5 flex-wrap min-w-0">
+            <template v-if="getStackPorts(stack).length > 0">
               <span 
                 v-for="pt in getStackPorts(stack)" 
                 :key="pt"
                 class="px-2 py-0.5 rounded bg-blue-500/10 dark:bg-blue-500/15 text-blue-600 dark:text-blue-400 border border-blue-500/25 font-mono text-[11px] font-bold whitespace-nowrap"
                 title="占用宿主机端口"
               >
-                :{{ pt }}
+                {{ pt }}
               </span>
-            </div>
+            </template>
             <span v-else class="text-[11px] text-neutral-400 font-mono italic">
               无端口占用
             </span>
           </div>
 
-          <!-- Right: Stack Batch Actions -->
-          <div class="flex items-center gap-1.5 font-sans flex-shrink-0">
+          <!-- Column 3: Stack Batch Actions (Right-aligned) -->
+          <div class="flex items-center gap-1.5 font-sans justify-end flex-shrink-0">
             <button
               @click.stop="handleStackAction(stack.name, 'start')"
               :disabled="actionLoading[stack.name]"
@@ -342,7 +342,7 @@ onMounted(() => {
                       class="px-1.5 py-0.5 rounded bg-blue-500/10 dark:bg-blue-500/15 text-blue-600 dark:text-blue-400 border border-blue-500/25 font-mono text-[10px] font-bold"
                       title="占用宿主机端口"
                     >
-                      :{{ pt }}
+                      {{ pt }}
                     </span>
                   </div>
                   <span v-else class="text-neutral-400">-</span>
@@ -465,7 +465,7 @@ onMounted(() => {
                       class="px-1.5 py-0.5 rounded bg-blue-500/10 dark:bg-blue-500/15 text-blue-600 dark:text-blue-400 border border-blue-500/25 font-mono text-[10px] font-bold"
                       title="占用宿主机端口"
                     >
-                      :{{ pt }}
+                      {{ pt }}
                     </span>
                   </div>
                   <span v-else class="text-neutral-400">-</span>

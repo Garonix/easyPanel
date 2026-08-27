@@ -96,7 +96,7 @@ onMounted(() => {
           <CheckCircle2 class="w-4 h-4 text-emerald-500 flex-shrink-0" />
           <div class="text-xs">
             <span class="text-neutral-500 dark:text-neutral-400">推荐可用最小端口: </span>
-            <strong class="font-mono text-sm font-bold text-emerald-600 dark:text-emerald-400">:{{ result.recommendedPort }}</strong>
+            <strong class="font-mono text-sm font-bold text-emerald-600 dark:text-emerald-400">{{ result.recommendedPort }}</strong>
           </div>
           <button
             @click="copyPort(result.recommendedPort)"
@@ -132,7 +132,7 @@ onMounted(() => {
           :title="`PID ${occ.pid}: ${occ.processName}`"
         >
           <span class="w-1.5 h-1.5 rounded-full bg-rose-500"></span>
-          <strong class="font-bold">:{{ occ.port }}</strong>
+          <strong class="font-bold">{{ occ.port }}</strong>
           <span v-if="occ.processName" class="text-[10px] text-neutral-400 max-w-[100px] truncate">· {{ occ.processName }}</span>
         </span>
       </div>

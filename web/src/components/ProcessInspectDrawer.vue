@@ -204,7 +204,7 @@ watch(() => props.pid, (val) => {
                 class="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-blue-500/10 hover:bg-blue-500/20 text-blue-600 dark:text-blue-400 border border-blue-500/30 font-mono text-xs font-bold transition-colors btn-interaction"
                 title="点击在端口管理中定位"
               >
-                <span>:{{ p }}</span>
+                <span>{{ p }}</span>
                 <ExternalLink class="w-3 h-3 ml-0.5 opacity-60" />
               </button>
             </div>

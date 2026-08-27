@@ -611,7 +611,7 @@ onMounted(() => {
                 >
                   <!-- Sub Port -->
                   <td class="py-2.5 px-4 pl-8 font-bold text-neutral-900 dark:text-white text-xs whitespace-nowrap">
-                    :{{ sub.port }}
+                    {{ sub.port }}
                   </td>
 
                   <!-- Sub Protocol -->
@@ -674,7 +674,7 @@ onMounted(() => {
               >
                 <!-- Port -->
                 <td class="py-3 px-4 font-bold text-sm text-neutral-900 dark:text-white whitespace-nowrap">
-                  :{{ item.port }}
+                  {{ item.port }}
                 </td>
 
                 <!-- Protocol -->
@@ -947,7 +947,7 @@ onMounted(() => {
                         class="px-1.5 py-0.5 rounded bg-blue-500/10 hover:bg-blue-500/20 text-blue-600 dark:text-blue-400 border border-blue-500/30 text-[10px] font-bold"
                         title="点击在端口管理中定位"
                       >
-                        :{{ pt }}
+                        {{ pt }}
                       </button>
                     </div>
                     <span v-else class="text-neutral-400 text-[11px]">-</span>
@@ -1030,7 +1030,7 @@ onMounted(() => {
                       class="px-1.5 py-0.5 rounded bg-blue-500/10 hover:bg-blue-500/20 text-blue-600 dark:text-blue-400 border border-blue-500/30 text-[10px] font-bold font-mono transition-colors"
                       title="点击在端口管理中定位"
                     >
-                      :{{ pt }}
+                      {{ pt }}
                     </button>
                   </div>
                   <span v-else class="text-neutral-400">-</span>
