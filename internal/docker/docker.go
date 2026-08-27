@@ -596,6 +596,77 @@ func (m *DockerManager) DownStack(workingDir, configFile, projectName string) (s
 	return string(outDown), nil
 }
 
+func (m *DockerManager) ClearStack(workingDir, configFile, projectName string) (string, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+	defer cancel()
+
+	var baseArgs []string
+	if configFile != "" {
+		baseArgs = append(baseArgs, "-f", configFile)
+	}
+	if projectName != "" {
+		baseArgs = append(baseArgs, "-p", projectName)
+	}
+
+	// 1. docker compose down -v --remove-orphans (removes containers, networks, and named/anonymous volumes)
+	downCmdArgs := append(append([]string{"compose"}, baseArgs...), "down", "-v", "--remove-orphans")
+	cmdDown := exec.CommandContext(ctx, "docker", downCmdArgs...)
+	if workingDir != "" {
+		cmdDown.Dir = workingDir
+	}
+	outDown, errDown := cmdDown.CombinedOutput()
+	if errDown != nil {
+		// Fallback to docker-compose
+		downCmdArgsOld := append(baseArgs, "down", "-v", "--remove-orphans")
+		cmdDownOld := exec.CommandContext(ctx, "docker-compose", downCmdArgsOld...)
+		if workingDir != "" {
+			cmdDownOld.Dir = workingDir
+		}
+		outDownOld, errDownOld := cmdDownOld.CombinedOutput()
+		if errDownOld != nil {
+			return string(outDown), fmt.Errorf("执行 docker compose down -v 失败: %v (输出: %s)", errDown, string(outDown))
+		}
+		outDown = outDownOld
+	}
+
+	// 2. Remove stack directory if workingDir is valid and safe
+	cleanDir := filepath.Clean(workingDir)
+	if cleanDir == "" || cleanDir == "." {
+		if configFile != "" {
+			cleanDir = filepath.Clean(filepath.Dir(configFile))
+		}
+	}
+
+	if cleanDir != "" && cleanDir != "." {
+		protectedDirs := map[string]bool{
+			"/":              true,
+			"/root":          true,
+			"/home":          true,
+			"/etc":           true,
+			"/var":           true,
+			"/usr":           true,
+			"/bin":           true,
+			"/sbin":          true,
+			"/tmp":           true,
+			"/opt":           true,
+			"/home/docker":   true,
+			"/root/projects": true,
+		}
+
+		if protectedDirs[cleanDir] {
+			return string(outDown), fmt.Errorf("受保护的系统/根目录拒绝删除: %s", cleanDir)
+		}
+
+		if fi, err := os.Stat(cleanDir); err == nil && fi.IsDir() {
+			if err := os.RemoveAll(cleanDir); err != nil {
+				return string(outDown), fmt.Errorf("容器与虚拟卷已清除，但删除栈目录 %s 失败: %v", cleanDir, err)
+			}
+		}
+	}
+
+	return string(outDown), nil
+}
+
 func (m *DockerManager) UpStack(workingDir, configFile, projectName string) (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()

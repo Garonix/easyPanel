@@ -237,13 +237,13 @@ async function confirmClearStack() {
 
   clearModal.value.loading = true
   try {
-    await stackAction(stack.name, 'down')
+    await stackAction(stack.name, 'clear')
     emit('notify', {
-      message: `Compose 栈 ${stack.name} 清除成功 (compose down)`,
+      message: `Compose 栈 ${stack.name} 容器、虚拟卷及目录已彻底清除`,
       type: 'success'
     })
     clearModal.value.visible = false
-    setTimeout(loadDocker, 500)
+    setTimeout(loadDocker, 800)
   } catch (err) {
     emit('notify', {
       message: `清除失败: ${err.message}`,
@@ -745,15 +745,15 @@ onUnmounted(() => {
             </div>
             <div class="min-w-0 flex-1">
               <h3 class="text-base font-bold text-neutral-900 dark:text-white">
-                确认清除栈？
+                确认彻底清除栈？
               </h3>
               <p class="text-xs text-neutral-500 dark:text-neutral-400 mt-1">
-                将对项目栈 <strong class="font-mono text-neutral-900 dark:text-white">{{ clearModal.stack?.name }}</strong> 执行清除程序（<code class="font-mono bg-neutral-100 dark:bg-neutral-800 px-1 py-0.5 rounded text-[11px]">docker compose down</code>）。
+                将对项目栈 <strong class="font-mono text-neutral-900 dark:text-white">{{ clearModal.stack?.name }}</strong> 执行彻底清除程序。
               </p>
             </div>
           </div>
 
-          <div class="p-3.5 rounded-xl bg-neutral-50 dark:bg-neutral-950/70 border border-neutral-200/60 dark:border-neutral-800/80 text-xs space-y-2 font-sans">
+          <div class="p-3.5 rounded-xl bg-neutral-50 dark:bg-neutral-950/70 border border-neutral-200/60 dark:border-neutral-800/80 text-xs space-y-2.5 font-sans">
             <div v-if="clearModal.stack?.workingDir" class="flex items-center justify-between text-neutral-500 font-mono text-[11px] truncate">
               <span>工作目录:</span>
               <span class="text-neutral-800 dark:text-neutral-200 truncate max-w-[230px]" :title="clearModal.stack.workingDir">
@@ -764,8 +764,15 @@ onUnmounted(() => {
               <span>关联容器:</span>
               <span class="font-mono font-medium text-neutral-800 dark:text-neutral-200">{{ clearModal.stack?.total }} 个容器</span>
             </div>
-            <div class="pt-2 text-[11px] text-amber-600 dark:text-amber-400 border-t border-neutral-200/50 dark:border-neutral-800/50">
-              * 此操作将停止并移除所有关联容器与网络，但<strong>不会</strong>删除宿主机上的代码和数据文件。
+            <div class="pt-2 text-[11px] text-rose-600 dark:text-rose-400 border-t border-neutral-200/50 dark:border-neutral-800/50 space-y-1">
+              <div class="font-semibold flex items-center gap-1">
+                <span>⚠️ 彻底清除包含以下操作：</span>
+              </div>
+              <ul class="list-disc list-inside space-y-0.5 text-neutral-600 dark:text-neutral-400">
+                <li>执行 <code class="font-mono bg-neutral-200/60 dark:bg-neutral-800 px-1 py-0.5 rounded text-[10px]">docker compose down -v</code> 停止并移除容器和网络</li>
+                <li>移除项目关联建立的<strong>全部虚拟卷 (Volumes)</strong></li>
+                <li>彻底<strong>删除宿主机上的栈工作目录及全部文件</strong></li>
+              </ul>
             </div>
           </div>
 

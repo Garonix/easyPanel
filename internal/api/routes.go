@@ -286,13 +286,23 @@ func handleStackAction(c *gin.Context) {
 		return
 	}
 
-	if req.Action == "down" || req.Action == "clear" {
+	if req.Action == "down" {
 		output, err := docker.DefaultManager.DownStack(targetStack.WorkingDir, targetStack.ConfigFile, targetStack.Name)
 		if err != nil {
-			c.JSON(http.StatusInternalServerError, gin.H{"error": fmt.Sprintf("清除失败: %v", err), "output": output})
+			c.JSON(http.StatusInternalServerError, gin.H{"error": fmt.Sprintf("下线失败: %v", err), "output": output})
 			return
 		}
-		c.JSON(http.StatusOK, gin.H{"message": fmt.Sprintf("Compose 栈 %s 清除完成", req.Name), "output": output})
+		c.JSON(http.StatusOK, gin.H{"message": fmt.Sprintf("Compose 栈 %s 下线完成", req.Name), "output": output})
+		return
+	}
+
+	if req.Action == "clear" {
+		output, err := docker.DefaultManager.ClearStack(targetStack.WorkingDir, targetStack.ConfigFile, targetStack.Name)
+		if err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": fmt.Sprintf("清除栈失败: %v", err), "output": output})
+			return
+		}
+		c.JSON(http.StatusOK, gin.H{"message": fmt.Sprintf("Compose 栈 %s 容器、虚拟卷及目录已彻底清除", req.Name), "output": output})
 		return
 	}
 
