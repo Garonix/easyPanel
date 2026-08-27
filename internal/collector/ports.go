@@ -113,6 +113,81 @@ func GetListeningPorts() ([]PortInfo, error) {
 	return ports, nil
 }
 
+type OccupiedPortItem struct {
+	Port        uint32 `json:"port"`
+	Protocol    string `json:"protocol"`
+	ProcessName string `json:"processName"`
+	PID         int32  `json:"pid"`
+}
+
+type AvailablePortResult struct {
+	Start           uint32             `json:"start"`
+	End             uint32             `json:"end"`
+	RecommendedPort uint32             `json:"recommendedPort"`
+	Occupied        []OccupiedPortItem `json:"occupied"`
+	TotalScanned    int                `json:"totalScanned"`
+	TotalOccupied   int                `json:"totalOccupied"`
+	TotalAvailable  int                `json:"totalAvailable"`
+}
+
+// FindAvailablePort scans a given port range (e.g. 9000~9100) and returns the smallest free port
+func FindAvailablePort(start, end uint32) (*AvailablePortResult, error) {
+	if start == 0 {
+		start = 9000
+	}
+	if end == 0 || end < start {
+		end = start + 100
+	}
+	if end > 65535 {
+		end = 65535
+	}
+	if end-start > 1000 {
+		end = start + 1000 // Cap search range
+	}
+
+	allPorts, err := GetListeningPorts()
+	if err != nil {
+		return nil, err
+	}
+
+	occupiedMap := make(map[uint32]PortInfo)
+	for _, p := range allPorts {
+		occupiedMap[p.Port] = p
+	}
+
+	var occupiedList []OccupiedPortItem
+	var recommended uint32 = 0
+
+	for p := start; p <= end; p++ {
+		if info, isOccupied := occupiedMap[p]; isOccupied {
+			occupiedList = append(occupiedList, OccupiedPortItem{
+				Port:        p,
+				Protocol:    info.Protocol,
+				ProcessName: info.ProcessName,
+				PID:         info.PID,
+			})
+		} else {
+			if recommended == 0 {
+				recommended = p
+			}
+		}
+	}
+
+	totalScanned := int(end - start + 1)
+	totalOccupied := len(occupiedList)
+	totalAvailable := totalScanned - totalOccupied
+
+	return &AvailablePortResult{
+		Start:           start,
+		End:             end,
+		RecommendedPort: recommended,
+		Occupied:        occupiedList,
+		TotalScanned:    totalScanned,
+		TotalOccupied:   totalOccupied,
+		TotalAvailable:  totalAvailable,
+	}, nil
+}
+
 func KillProcess(pid int32, force bool) error {
 	if pid <= 1 {
 		return fmt.Errorf("refusing to kill system root process (PID %d)", pid)

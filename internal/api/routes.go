@@ -10,6 +10,7 @@ import (
 
 	"finalpanel/internal/collector"
 	"finalpanel/internal/docker"
+	"finalpanel/internal/terminal"
 
 	"github.com/gin-gonic/gin"
 )
@@ -23,6 +24,7 @@ func SetupRouter(r *gin.Engine) {
 
 		// Ports
 		api.GET("/ports", handleGetPorts)
+		api.GET("/ports/find-available", handleFindAvailablePort)
 
 		// Process
 		api.GET("/processes", handleGetProcesses)
@@ -33,6 +35,10 @@ func SetupRouter(r *gin.Engine) {
 		api.POST("/docker/container/action", handleContainerAction)
 		api.POST("/docker/stack/action", handleStackAction)
 		api.GET("/docker/container/logs", handleContainerLogs)
+		api.GET("/docker/container/exec/ws", terminal.HandleContainerExec)
+
+		// Terminal
+		api.GET("/terminal/ws", terminal.HandleHostTerminal)
 	}
 }
 
@@ -93,6 +99,28 @@ func handleGetPorts(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"ports": ports, "total": len(ports)})
+}
+
+func handleFindAvailablePort(c *gin.Context) {
+	startStr := c.DefaultQuery("start", "9000")
+	endStr := c.DefaultQuery("end", "9100")
+
+	startVal, _ := strconv.Atoi(startStr)
+	endVal, _ := strconv.Atoi(endStr)
+
+	if startVal <= 0 {
+		startVal = 9000
+	}
+	if endVal <= 0 || endVal < startVal {
+		endVal = startVal + 100
+	}
+
+	result, err := collector.FindAvailablePort(uint32(startVal), uint32(endVal))
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, result)
 }
 
 func handleGetProcesses(c *gin.Context) {

@@ -12,16 +12,21 @@ import {
   ChevronDown, 
   ChevronRight,
   ExternalLink,
-  Layers
+  Layers,
+  Sparkles,
+  FileText,
+  Terminal as TerminalIcon
 } from 'lucide-vue-next'
 import { fetchDockerOverview, containerAction, stackAction } from '../api/client'
+import PortFinder from './PortFinder.vue'
 
-const emit = defineEmits(['notify', 'viewLogs'])
+const emit = defineEmits(['notify', 'viewLogs', 'viewExec'])
 
 const overview = ref(null)
 const loading = ref(false)
 const collapsedStacks = ref({})
 const actionLoading = ref({}) // key: id -> true
+const showPortFinder = ref(false)
 
 async function loadDocker() {
   loading.value = true
@@ -82,7 +87,7 @@ onMounted(() => {
 </script>
 
 <template>
-  <div class="space-y-5">
+  <div class="space-y-4">
     
     <!-- Docker Not Available Warning -->
     <div 
@@ -116,17 +121,37 @@ onMounted(() => {
         </div>
       </div>
 
-      <!-- Refresh Button -->
-      <button
-        @click="loadDocker"
-        :disabled="loading"
-        class="flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium bg-neutral-900 hover:bg-neutral-800 dark:bg-neutral-100 dark:hover:bg-neutral-200 text-white dark:text-neutral-900 transition-all btn-interaction disabled:opacity-60"
-      >
-        <RefreshCw class="w-3.5 h-3.5" :class="{ 'animate-spin': loading }" />
-        <span>刷新</span>
-      </button>
+      <!-- Action Buttons -->
+      <div class="flex items-center gap-2">
+        <!-- Port Finder Toggle -->
+        <button
+          @click="showPortFinder = !showPortFinder"
+          class="flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium transition-colors btn-interaction"
+          :class="showPortFinder ? 'bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/30 font-semibold' : 'bg-neutral-100 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-300 border border-neutral-200 dark:border-neutral-700'"
+          title="展开可用端口探测推荐工具，查找部署容器可用的最小端口"
+        >
+          <Sparkles class="w-3.5 h-3.5 text-amber-500" />
+          <span>可用端口探测</span>
+        </button>
+
+        <!-- Refresh Button -->
+        <button
+          @click="loadDocker"
+          :disabled="loading"
+          class="flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium bg-neutral-900 hover:bg-neutral-800 dark:bg-neutral-100 dark:hover:bg-neutral-200 text-white dark:text-neutral-900 transition-all btn-interaction disabled:opacity-60"
+        >
+          <RefreshCw class="w-3.5 h-3.5" :class="{ 'animate-spin': loading }" />
+          <span>刷新</span>
+        </button>
+      </div>
 
     </div>
+
+    <!-- Collapsible Port Finder Bar -->
+    <PortFinder 
+      v-if="showPortFinder" 
+      @notify="(n) => emit('notify', n)"
+    />
 
     <!-- Compose Stacks Section -->
     <div v-if="overview?.stacks && overview.stacks.length > 0" class="space-y-4">
@@ -284,12 +309,22 @@ onMounted(() => {
                     >
                       <RotateCcw class="w-3.5 h-3.5" />
                     </button>
+                    <!-- Shell Exec Button -->
+                    <button
+                      v-if="isRunning(c.state)"
+                      @click="emit('viewExec', c)"
+                      class="p-1.5 rounded hover:bg-blue-50 dark:hover:bg-blue-950 text-blue-600 dark:text-blue-400 transition-colors"
+                      title="进入容器内部 Shell 终端"
+                    >
+                      <TerminalIcon class="w-3.5 h-3.5" />
+                    </button>
+                    <!-- Logs Button -->
                     <button
                       @click="emit('viewLogs', c)"
                       class="p-1.5 rounded hover:bg-neutral-200 dark:hover:bg-neutral-800 text-neutral-600 dark:text-neutral-300 transition-colors"
                       title="查看实时日志"
                     >
-                      <Terminal class="w-3.5 h-3.5" />
+                      <FileText class="w-3.5 h-3.5" />
                     </button>
                   </div>
                 </td>
@@ -396,12 +431,22 @@ onMounted(() => {
                     >
                       <RotateCcw class="w-3.5 h-3.5" />
                     </button>
+                    <!-- Shell Exec Button -->
+                    <button
+                      v-if="isRunning(c.state)"
+                      @click="emit('viewExec', c)"
+                      class="p-1.5 rounded hover:bg-blue-50 dark:hover:bg-blue-950 text-blue-600 dark:text-blue-400 transition-colors"
+                      title="进入容器内部 Shell 终端"
+                    >
+                      <TerminalIcon class="w-3.5 h-3.5" />
+                    </button>
+                    <!-- Logs Button -->
                     <button
                       @click="emit('viewLogs', c)"
                       class="p-1.5 rounded hover:bg-neutral-200 dark:hover:bg-neutral-800 text-neutral-600 dark:text-neutral-300 transition-colors"
                       title="查看实时日志"
                     >
-                      <Terminal class="w-3.5 h-3.5" />
+                      <FileText class="w-3.5 h-3.5" />
                     </button>
                   </div>
                 </td>

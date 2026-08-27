@@ -28,6 +28,21 @@ export async function fetchPorts() {
   return res.json()
 }
 
+export async function findAvailablePort(start = 9000, end = 9100) {
+  const res = await fetch(`${API_BASE}/ports/find-available?start=${start}&end=${end}`)
+  if (!res.ok) throw new Error('Failed to find available port')
+  return res.json()
+}
+
+export function getTerminalWsUrl(type = 'host', containerId = '') {
+  const loc = window.location
+  const protocol = loc.protocol === 'https:' ? 'wss:' : 'ws:'
+  if (type === 'container') {
+    return `${protocol}//${loc.host}/api/docker/container/exec/ws?id=${containerId}`
+  }
+  return `${protocol}//${loc.host}/api/terminal/ws`
+}
+
 export async function killProcess(pid, force = false) {
   const res = await fetch(`${API_BASE}/process/kill`, {
     method: 'POST',

@@ -71,6 +71,10 @@ func NewDockerManager() *DockerManager {
 	}
 }
 
+func (m *DockerManager) Client() *client.Client {
+	return m.cli
+}
+
 func (m *DockerManager) CheckAvailable() (bool, error) {
 	if m.cli == nil {
 		return false, fmt.Errorf("docker client not initialized: %v", m.err)

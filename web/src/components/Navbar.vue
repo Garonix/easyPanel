@@ -9,7 +9,8 @@ import {
   Sun, 
   Moon, 
   Radio,
-  Server
+  Server,
+  Terminal
 } from 'lucide-vue-next'
 
 const props = defineProps({
@@ -35,9 +36,9 @@ const emit = defineEmits(['update:currentTab', 'toggleTheme'])
 
 const tabs = [
   { id: 'dashboard', label: '硬件概览', icon: Activity },
-  { id: 'ports', label: '端口快杀', icon: Network },
-  { id: 'processes', label: '进程管理', icon: ListTree },
+  { id: 'process-network', label: '进程与端口', icon: ListTree },
   { id: 'docker', label: 'Docker 栈', icon: Boxes },
+  { id: 'terminal', label: '网页终端', icon: Terminal },
 ]
 
 const hostDisplay = computed(() => {

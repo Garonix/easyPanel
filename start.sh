@@ -18,15 +18,16 @@ if [ ! -f "$DIR/finalpanel" ]; then
 fi
 
 echo "🚀 正在后台启动 FinalPanel (端口: $PORT)..."
-nohup "$DIR/finalpanel" -port "$PORT" </dev/null >> "$DIR/finalpanel.log" 2>&1 &
+setsid "$DIR/finalpanel" -port "$PORT" </dev/null >> "$DIR/finalpanel.log" 2>&1 &
 PID=$!
 disown $PID 2>/dev/null || true
 
 sleep 1
 
-if kill -0 $PID 2>/dev/null; then
+if pgrep -x "finalpanel" > /dev/null; then
+    ACTIVE_PID=$(pgrep -x "finalpanel")
     echo "=================================================="
-    echo "✅ FinalPanel 启动成功! (PID: $PID)"
+    echo "✅ FinalPanel 启动成功! (PID: $ACTIVE_PID)"
     echo "   👉 本机访问: http://127.0.0.1:$PORT"
     LAN_IP=$(hostname -I 2>/dev/null | awk '{print $1}')
     if [ -n "$LAN_IP" ]; then

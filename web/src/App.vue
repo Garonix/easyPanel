@@ -2,10 +2,11 @@
 import { ref, onMounted, onUnmounted } from 'vue'
 import Navbar from './components/Navbar.vue'
 import Dashboard from './components/Dashboard.vue'
-import PortsView from './components/PortsView.vue'
-import ProcessView from './components/ProcessView.vue'
+import ProcessNetworkView from './components/ProcessNetworkView.vue'
 import DockerView from './components/DockerView.vue'
+import TerminalView from './components/TerminalView.vue'
 import LogDrawer from './components/LogDrawer.vue'
+import ExecModal from './components/ExecModal.vue'
 import Toast from './components/Toast.vue'
 import { listenSystemStream, fetchOverview } from './api/client'
 
@@ -73,15 +74,28 @@ function closeLogs() {
   isLogOpen.value = false
 }
 
+// Exec Shell Modal
+const isExecOpen = ref(false)
+const selectedContainerForExec = ref(null)
+
+function openExec(container) {
+  selectedContainerForExec.value = container
+  isExecOpen.value = true
+}
+
+function closeExec() {
+  isExecOpen.value = false
+}
+
 // Global Hotkeys
 function handleKeydown(e) {
-  // If user is typing in an input, ignore
-  if (['INPUT', 'TEXTAREA'].includes(document.activeElement?.tagName)) return
+  // If user is typing in an input or in terminal, ignore
+  if (['INPUT', 'TEXTAREA'].includes(document.activeElement?.tagName) || currentTab.value === 'terminal' || isExecOpen.value) return
 
   if (e.key === '1') currentTab.value = 'dashboard'
-  if (e.key === '2') currentTab.value = 'ports'
-  if (e.key === '3') currentTab.value = 'processes'
-  if (e.key === '4') currentTab.value = 'docker'
+  if (e.key === '2') currentTab.value = 'process-network'
+  if (e.key === '3') currentTab.value = 'docker'
+  if (e.key === '4') currentTab.value = 'terminal'
 }
 
 onMounted(() => {
@@ -142,13 +156,8 @@ onUnmounted(() => {
           @notify="showNotification"
         />
 
-        <PortsView 
-          v-else-if="currentTab === 'ports'" 
-          @notify="showNotification"
-        />
-
-        <ProcessView 
-          v-else-if="currentTab === 'processes'" 
+        <ProcessNetworkView 
+          v-else-if="currentTab === 'process-network'" 
           @notify="showNotification"
         />
 
@@ -156,6 +165,12 @@ onUnmounted(() => {
           v-else-if="currentTab === 'docker'" 
           @notify="showNotification"
           @viewLogs="openLogs"
+          @viewExec="openExec"
+        />
+
+        <TerminalView 
+          v-else-if="currentTab === 'terminal'" 
+          @notify="showNotification"
         />
       </Transition>
 
@@ -165,7 +180,7 @@ onUnmounted(() => {
     <footer class="border-t border-neutral-200 dark:border-neutral-800/80 py-4 text-center text-xs text-neutral-400 font-mono">
       <div class="max-w-7xl mx-auto px-4 flex flex-col sm:flex-row items-center justify-between gap-2">
         <span>FinalPanel · 极简轻量本地运维面板</span>
-        <span class="text-[11px] text-neutral-400">快捷键: [1] 概览 · [2] 端口 · [3] 进程 · [4] Docker</span>
+        <span class="text-[11px] text-neutral-400">快捷键: [1] 概览 · [2] 进程与端口 · [3] Docker · [4] 网页终端</span>
       </div>
     </footer>
 
@@ -174,6 +189,14 @@ onUnmounted(() => {
       :isOpen="isLogOpen"
       :container="selectedContainerForLogs"
       @close="closeLogs"
+      @notify="showNotification"
+    />
+
+    <!-- Container Exec Shell Modal -->
+    <ExecModal 
+      :isOpen="isExecOpen"
+      :container="selectedContainerForExec"
+      @close="closeExec"
       @notify="showNotification"
     />
 
