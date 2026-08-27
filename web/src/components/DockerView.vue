@@ -15,6 +15,7 @@ import {
   Layers,
   Sparkles,
   FileText,
+  ArrowUpCircle,
   Terminal as TerminalIcon
 } from 'lucide-vue-next'
 import { fetchDockerOverview, containerAction, stackAction } from '../api/client'
@@ -40,8 +41,34 @@ async function loadDocker() {
   }
 }
 
+function isCollapsed(stackName) {
+  // Default to true (collapsed) if not explicitly set to false
+  return collapsedStacks.value[stackName] !== false
+}
+
 function toggleCollapse(stackName) {
-  collapsedStacks.value[stackName] = !collapsedStacks.value[stackName]
+  collapsedStacks.value[stackName] = !isCollapsed(stackName)
+}
+
+function getStackPorts(stack) {
+  if (!stack || !stack.containers) return []
+  const ports = []
+  const seen = new Set()
+
+  for (const c of stack.containers) {
+    if (c.ports && Array.isArray(c.ports)) {
+      for (const p of c.ports) {
+        if (p.publicPort) {
+          const key = `${p.publicPort}:${p.privatePort}/${p.type}`
+          if (!seen.has(key)) {
+            seen.add(key)
+            ports.push(p)
+          }
+        }
+      }
+    }
+  }
+  return ports.sort((a, b) => (a.publicPort || 0) - (b.publicPort || 0))
 }
 
 async function handleContainerAction(container, action) {
@@ -63,10 +90,16 @@ async function handleContainerAction(container, action) {
 
 async function handleStackAction(stackName, action) {
   actionLoading.value[stackName] = true
+  const actionNames = {
+    start: '启动',
+    stop: '停止',
+    restart: '重启',
+    upgrade: '升级'
+  }
   try {
     await stackAction(stackName, action)
     emit('notify', { 
-      message: `Compose 栈 ${stackName} 全部容器已${action === 'start' ? '启动' : action === 'stop' ? '停止' : '重启'}`, 
+      message: `Compose 栈 ${stackName} ${actionNames[action] || action}成功`, 
       type: 'success' 
     })
     setTimeout(loadDocker, 1000)
@@ -165,32 +198,51 @@ onMounted(() => {
         class="card-base overflow-hidden"
       >
         <!-- Stack Header -->
-        <div class="p-4 bg-neutral-50/80 dark:bg-neutral-950/60 border-b border-neutral-200 dark:border-neutral-800 flex items-center justify-between">
+        <div class="p-4 bg-neutral-50/80 dark:bg-neutral-950/60 border-b border-neutral-200 dark:border-neutral-800 flex items-center justify-between gap-4 flex-wrap">
+          
+          <!-- Left: Stack Title & Running status -->
           <div 
             @click="toggleCollapse(stack.name)"
-            class="flex items-center gap-2.5 cursor-pointer select-none group"
+            class="flex items-center gap-2.5 cursor-pointer select-none group min-w-0"
           >
             <component 
-              :is="collapsedStacks[stack.name] ? ChevronRight : ChevronDown" 
-              class="w-4 h-4 text-neutral-400 group-hover:text-neutral-700 dark:group-hover:text-neutral-200 transition-colors"
+              :is="isCollapsed(stack.name) ? ChevronRight : ChevronDown" 
+              class="w-4 h-4 text-neutral-400 group-hover:text-neutral-700 dark:group-hover:text-neutral-200 transition-colors flex-shrink-0"
             />
-            <div>
+            <div class="min-w-0">
               <div class="flex items-center gap-2">
-                <span class="font-bold text-sm text-neutral-900 dark:text-white font-mono">{{ stack.name }}</span>
-                <span class="px-2 py-0.5 rounded-full text-[10px] font-mono font-medium" :class="stack.running === stack.total ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20' : 'bg-neutral-200 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-400'">
+                <span class="font-bold text-sm text-neutral-900 dark:text-white font-mono truncate">{{ stack.name }}</span>
+                <span class="px-2 py-0.5 rounded-full text-[10px] font-mono font-medium whitespace-nowrap" :class="stack.running === stack.total ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20' : 'bg-neutral-200 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-400'">
                   {{ stack.running }}/{{ stack.total }} 运行中
                 </span>
               </div>
-              <p v-if="stack.workingDir" class="text-[11px] text-neutral-400 font-mono mt-0.5 truncate max-w-lg">
+              <p v-if="stack.workingDir" class="text-[11px] text-neutral-400 font-mono mt-0.5 truncate max-w-xs md:max-w-sm">
                 {{ stack.workingDir }}
               </p>
             </div>
           </div>
 
-          <!-- Stack Batch Actions -->
-          <div class="flex items-center gap-1.5 font-sans">
+          <!-- Center: Aggregated Port Mappings Preview -->
+          <div class="flex-1 flex items-center justify-center min-w-[140px] px-2">
+            <div v-if="getStackPorts(stack).length > 0" class="flex items-center gap-1.5 flex-wrap justify-center">
+              <span 
+                v-for="(p, pIdx) in getStackPorts(stack)" 
+                :key="pIdx"
+                class="px-2 py-0.5 rounded bg-blue-500/10 dark:bg-blue-500/15 text-blue-600 dark:text-blue-400 border border-blue-500/25 font-mono text-[11px] font-semibold whitespace-nowrap"
+                title="宿主机映射端口"
+              >
+                :{{ p.publicPort }}<span class="text-neutral-400 dark:text-neutral-500 text-[10px] font-normal">→{{ p.privatePort }}</span>
+              </span>
+            </div>
+            <span v-else class="text-[11px] text-neutral-400 font-mono italic">
+              无端口映射
+            </span>
+          </div>
+
+          <!-- Right: Stack Batch Actions -->
+          <div class="flex items-center gap-1.5 font-sans flex-shrink-0">
             <button
-              @click="handleStackAction(stack.name, 'start')"
+              @click.stop="handleStackAction(stack.name, 'start')"
               :disabled="actionLoading[stack.name]"
               class="flex items-center gap-1 px-2.5 py-1 rounded text-xs font-medium bg-white hover:bg-emerald-50 text-neutral-700 hover:text-emerald-700 dark:bg-neutral-800 dark:hover:bg-emerald-950 dark:text-neutral-300 dark:hover:text-emerald-300 border border-neutral-200 dark:border-neutral-700 transition-colors btn-interaction"
               title="全部启动"
@@ -199,7 +251,7 @@ onMounted(() => {
               <span>启动</span>
             </button>
             <button
-              @click="handleStackAction(stack.name, 'stop')"
+              @click.stop="handleStackAction(stack.name, 'stop')"
               :disabled="actionLoading[stack.name]"
               class="flex items-center gap-1 px-2.5 py-1 rounded text-xs font-medium bg-white hover:bg-rose-50 text-neutral-700 hover:text-rose-700 dark:bg-neutral-800 dark:hover:bg-rose-950 dark:text-neutral-300 dark:hover:text-rose-300 border border-neutral-200 dark:border-neutral-700 transition-colors btn-interaction"
               title="全部停止"
@@ -208,7 +260,7 @@ onMounted(() => {
               <span>停止</span>
             </button>
             <button
-              @click="handleStackAction(stack.name, 'restart')"
+              @click.stop="handleStackAction(stack.name, 'restart')"
               :disabled="actionLoading[stack.name]"
               class="flex items-center gap-1 px-2.5 py-1 rounded text-xs font-medium bg-white hover:bg-blue-50 text-neutral-700 hover:text-blue-700 dark:bg-neutral-800 dark:hover:bg-blue-950 dark:text-neutral-300 dark:hover:text-blue-300 border border-neutral-200 dark:border-neutral-700 transition-colors btn-interaction"
               title="全部重启"
@@ -216,11 +268,20 @@ onMounted(() => {
               <RotateCcw class="w-3 h-3 text-blue-500" />
               <span>重启</span>
             </button>
+            <button
+              @click.stop="handleStackAction(stack.name, 'upgrade')"
+              :disabled="actionLoading[stack.name]"
+              class="flex items-center gap-1 px-2.5 py-1 rounded text-xs font-medium bg-white hover:bg-purple-50 text-neutral-700 hover:text-purple-700 dark:bg-neutral-800 dark:hover:bg-purple-950 dark:text-neutral-300 dark:hover:text-purple-300 border border-neutral-200 dark:border-neutral-700 transition-colors btn-interaction disabled:opacity-60"
+              title="拉取最新镜像并重新部署 (docker compose pull && compose up -d)"
+            >
+              <ArrowUpCircle class="w-3 h-3 text-purple-500" :class="{ 'animate-spin': actionLoading[stack.name] }" />
+              <span>升级</span>
+            </button>
           </div>
         </div>
 
         <!-- Stack Container Table -->
-        <div v-show="!collapsedStacks[stack.name]" class="overflow-x-auto">
+        <div v-show="!isCollapsed(stack.name)" class="overflow-x-auto">
           <table class="w-full text-left text-xs">
             <thead class="bg-neutral-50/50 dark:bg-neutral-900/50 text-neutral-400 font-medium border-b border-neutral-200/50 dark:border-neutral-800/50 whitespace-nowrap">
               <tr>

@@ -254,6 +254,16 @@ func handleStackAction(c *gin.Context) {
 		return
 	}
 
+	if req.Action == "upgrade" {
+		output, err := docker.DefaultManager.UpgradeStack(targetStack.WorkingDir, targetStack.ConfigFile, targetStack.Name)
+		if err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": fmt.Sprintf("升级失败: %v", err), "output": output})
+			return
+		}
+		c.JSON(http.StatusOK, gin.H{"message": fmt.Sprintf("Compose 栈 %s 升级完成", req.Name), "output": output})
+		return
+	}
+
 	var errors []string
 	for _, cntr := range targetStack.Containers {
 		var actionErr error

@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"os/exec"
 	"strings"
 	"sync"
 	"time"
@@ -233,3 +234,61 @@ func (m *DockerManager) GetLogs(id string, tail string, follow bool) (io.ReadClo
 	}
 	return m.cli.ContainerLogs(ctx, id, opts)
 }
+
+func (m *DockerManager) UpgradeStack(workingDir, configFile, projectName string) (string, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+	defer cancel()
+
+	var baseArgs []string
+	if configFile != "" {
+		baseArgs = append(baseArgs, "-f", configFile)
+	}
+	if projectName != "" {
+		baseArgs = append(baseArgs, "-p", projectName)
+	}
+
+	// 1. Pull
+	pullCmdArgs := append(append([]string{"compose"}, baseArgs...), "pull")
+	cmdPull := exec.CommandContext(ctx, "docker", pullCmdArgs...)
+	if workingDir != "" {
+		cmdPull.Dir = workingDir
+	}
+	outPull, errPull := cmdPull.CombinedOutput()
+	if errPull != nil {
+		// Fallback to docker-compose
+		pullCmdArgsOld := append(baseArgs, "pull")
+		cmdPullOld := exec.CommandContext(ctx, "docker-compose", pullCmdArgsOld...)
+		if workingDir != "" {
+			cmdPullOld.Dir = workingDir
+		}
+		outPullOld, errPullOld := cmdPullOld.CombinedOutput()
+		if errPullOld != nil {
+			return string(outPull), fmt.Errorf("拉取镜像失败: %v (输出: %s)", errPull, string(outPull))
+		}
+		outPull = outPullOld
+	}
+
+	// 2. Up -d
+	upCmdArgs := append(append([]string{"compose"}, baseArgs...), "up", "-d")
+	cmdUp := exec.CommandContext(ctx, "docker", upCmdArgs...)
+	if workingDir != "" {
+		cmdUp.Dir = workingDir
+	}
+	outUp, errUp := cmdUp.CombinedOutput()
+	if errUp != nil {
+		// Fallback to docker-compose
+		upCmdArgsOld := append(baseArgs, "up", "-d")
+		cmdUpOld := exec.CommandContext(ctx, "docker-compose", upCmdArgsOld...)
+		if workingDir != "" {
+			cmdUpOld.Dir = workingDir
+		}
+		outUpOld, errUpOld := cmdUpOld.CombinedOutput()
+		if errUpOld != nil {
+			return string(outUp), fmt.Errorf("启动容器失败: %v (输出: %s)", errUp, string(outUp))
+		}
+		outUp = outUpOld
+	}
+
+	return fmt.Sprintf("Pull:\n%s\nUp:\n%s", string(outPull), string(outUp)), nil
+}
+
