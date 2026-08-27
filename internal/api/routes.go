@@ -254,6 +254,26 @@ func handleStackAction(c *gin.Context) {
 		return
 	}
 
+	if req.Action == "up" {
+		output, err := docker.DefaultManager.UpStack(targetStack.WorkingDir, targetStack.ConfigFile, targetStack.Name)
+		if err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": fmt.Sprintf("启动上线失败: %v", err), "output": output})
+			return
+		}
+		c.JSON(http.StatusOK, gin.H{"message": fmt.Sprintf("Compose 栈 %s 启动上线完成", req.Name), "output": output})
+		return
+	}
+
+	if req.Action == "restart" && len(targetStack.Containers) == 0 {
+		output, err := docker.DefaultManager.UpStack(targetStack.WorkingDir, targetStack.ConfigFile, targetStack.Name)
+		if err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": fmt.Sprintf("启动失败: %v", err), "output": output})
+			return
+		}
+		c.JSON(http.StatusOK, gin.H{"message": fmt.Sprintf("Compose 栈 %s 启动完成", req.Name), "output": output})
+		return
+	}
+
 	if req.Action == "upgrade" {
 		output, err := docker.DefaultManager.UpgradeStack(targetStack.WorkingDir, targetStack.ConfigFile, targetStack.Name)
 		if err != nil {

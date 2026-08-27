@@ -2,9 +2,11 @@ package docker
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -188,6 +190,54 @@ func (m *DockerManager) GetOverview() (*DockerOverview, error) {
 		}
 	}
 
+	// Discover all compose projects (including offline/down ones) via docker compose ls -a
+	ctxLs, cancelLs := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancelLs()
+	cmdLs := exec.CommandContext(ctxLs, "docker", "compose", "ls", "-a", "--format", "json")
+	outLs, errLs := cmdLs.Output()
+	if errLs == nil && len(outLs) > 0 {
+		type composeLsItem struct {
+			Name        string `json:"Name"`
+			Status      string `json:"Status"`
+			ConfigFiles string `json:"ConfigFiles"`
+		}
+		var lsItems []composeLsItem
+		if err := json.Unmarshal(outLs, &lsItems); err == nil {
+			for _, item := range lsItems {
+				if item.Name == "" {
+					continue
+				}
+				configFile := item.ConfigFiles
+				if strings.Contains(configFile, ",") {
+					configFile = strings.TrimSpace(strings.Split(configFile, ",")[0])
+				}
+				workDir := ""
+				if configFile != "" {
+					workDir = filepath.Dir(configFile)
+				}
+
+				stack, exists := stacksMap[item.Name]
+				if !exists {
+					stacksMap[item.Name] = &ComposeStack{
+						Name:       item.Name,
+						WorkingDir: workDir,
+						ConfigFile: configFile,
+						Containers: []ContainerInfo{},
+						Total:      0,
+						Running:    0,
+					}
+				} else {
+					if stack.WorkingDir == "" && workDir != "" {
+						stack.WorkingDir = workDir
+					}
+					if stack.ConfigFile == "" && configFile != "" {
+						stack.ConfigFile = configFile
+					}
+				}
+			}
+		}
+	}
+
 	var stacks []ComposeStack
 	for _, s := range stacksMap {
 		stacks = append(stacks, *s)
@@ -326,5 +376,41 @@ func (m *DockerManager) DownStack(workingDir, configFile, projectName string) (s
 
 	return string(outDown), nil
 }
+
+func (m *DockerManager) UpStack(workingDir, configFile, projectName string) (string, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+	defer cancel()
+
+	var baseArgs []string
+	if configFile != "" {
+		baseArgs = append(baseArgs, "-f", configFile)
+	}
+	if projectName != "" {
+		baseArgs = append(baseArgs, "-p", projectName)
+	}
+
+	upCmdArgs := append(append([]string{"compose"}, baseArgs...), "up", "-d")
+	cmdUp := exec.CommandContext(ctx, "docker", upCmdArgs...)
+	if workingDir != "" {
+		cmdUp.Dir = workingDir
+	}
+	outUp, errUp := cmdUp.CombinedOutput()
+	if errUp != nil {
+		// Fallback to docker-compose
+		upCmdArgsOld := append(baseArgs, "up", "-d")
+		cmdUpOld := exec.CommandContext(ctx, "docker-compose", upCmdArgsOld...)
+		if workingDir != "" {
+			cmdUpOld.Dir = workingDir
+		}
+		outUpOld, errUpOld := cmdUpOld.CombinedOutput()
+		if errUpOld != nil {
+			return string(outUp), fmt.Errorf("启动上线失败: %v (输出: %s)", errUp, string(outUp))
+		}
+		outUp = outUpOld
+	}
+
+	return string(outUp), nil
+}
+
 
 

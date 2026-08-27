@@ -127,11 +127,11 @@ async function executeStackMenuAction(stackName, action) {
 async function handleStackAction(stackName, action) {
   actionLoading.value[stackName] = true
   const actionNames = {
-    start: '启动',
-    stop: '停止',
+    up: '启动上线 (Up -d)',
     restart: '重启',
-    upgrade: '升级',
-    down: '清除'
+    down: '下线 (Down)',
+    upgrade: '升级镜像',
+    clear: '清除'
   }
   try {
     await stackAction(stackName, action)
@@ -269,8 +269,11 @@ onUnmounted(() => {
       <div 
         v-for="stack in overview.stacks" 
         :key="stack.name"
-        class="card-base relative transition-all"
-        :class="activeMenuStack === stack.name ? 'z-30 ring-1 ring-neutral-300 dark:ring-neutral-700' : 'z-10'"
+        class="card-base relative transition-all duration-150"
+        :class="[
+          activeMenuStack === stack.name ? 'z-30 ring-1 ring-neutral-300 dark:ring-neutral-700' : 'z-10',
+          (!stack.running || stack.running === 0) ? 'opacity-65 dark:opacity-50 hover:opacity-100' : ''
+        ]"
       >
         <!-- Stack Header: 3-column aligned layout so ports line up vertically across all stacks -->
         <div 
@@ -290,8 +293,18 @@ onUnmounted(() => {
             <div class="min-w-0">
               <div class="flex items-center gap-2">
                 <span class="font-bold text-sm text-neutral-900 dark:text-white font-mono truncate" :title="stack.name">{{ stack.name }}</span>
-                <span class="px-2 py-0.5 rounded-full text-[10px] font-mono font-medium whitespace-nowrap" :class="stack.running === stack.total ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20' : 'bg-neutral-200 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-400'">
-                  {{ stack.running }}/{{ stack.total }} 运行中
+                <span 
+                  class="px-2 py-0.5 rounded-full text-[10px] font-mono font-medium whitespace-nowrap transition-colors" 
+                  :class="[
+                    stack.running > 0 && stack.running === stack.total 
+                      ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20' 
+                      : stack.running > 0 
+                        ? 'bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20' 
+                        : 'bg-neutral-200 dark:bg-neutral-800 text-neutral-500 dark:text-neutral-400 border border-neutral-300/40 dark:border-neutral-700/40'
+                  ]"
+                >
+                  <template v-if="stack.total === 0">已下线</template>
+                  <template v-else>{{ stack.running }}/{{ stack.total }} 运行中</template>
                 </span>
               </div>
               <p v-if="stack.workingDir" class="text-[11px] text-neutral-400 font-mono mt-0.5 truncate max-w-[240px]" :title="stack.workingDir">
@@ -331,35 +344,28 @@ onUnmounted(() => {
             <!-- Dropdown Popover Menu -->
             <div 
               v-if="activeMenuStack === stack.name"
-              class="absolute right-0 top-full mt-1.5 z-50 w-48 py-1.5 rounded-xl bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 shadow-2xl text-xs animate-in fade-in zoom-in-95 duration-100 font-sans"
+              class="absolute right-0 top-full mt-1.5 z-50 w-44 py-1.5 rounded-xl bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 shadow-2xl text-xs animate-in fade-in zoom-in-95 duration-100 font-sans"
             >
               <button
-                @click.stop="executeStackMenuAction(stack.name, 'start')"
+                @click.stop="executeStackMenuAction(stack.name, 'up')"
                 class="w-full flex items-center gap-2 px-3 py-2 text-left text-neutral-700 dark:text-neutral-300 hover:bg-neutral-100 dark:hover:bg-neutral-800/80 transition-colors"
               >
                 <Play class="w-3.5 h-3.5 text-emerald-500 flex-shrink-0" />
-                <span>全部启动</span>
-              </button>
-              <button
-                @click.stop="executeStackMenuAction(stack.name, 'stop')"
-                class="w-full flex items-center gap-2 px-3 py-2 text-left text-neutral-700 dark:text-neutral-300 hover:bg-neutral-100 dark:hover:bg-neutral-800/80 transition-colors"
-              >
-                <Square class="w-3.5 h-3.5 text-amber-500 flex-shrink-0" />
-                <span>全部停止</span>
+                <span>启动上线 (Up -d)</span>
               </button>
               <button
                 @click.stop="executeStackMenuAction(stack.name, 'restart')"
                 class="w-full flex items-center gap-2 px-3 py-2 text-left text-neutral-700 dark:text-neutral-300 hover:bg-neutral-100 dark:hover:bg-neutral-800/80 transition-colors"
               >
                 <RotateCcw class="w-3.5 h-3.5 text-blue-500 flex-shrink-0" />
-                <span>全部重启</span>
+                <span>重启 (Restart)</span>
               </button>
               <button
                 @click.stop="executeStackMenuAction(stack.name, 'down')"
                 class="w-full flex items-center gap-2 px-3 py-2 text-left text-neutral-700 dark:text-neutral-300 hover:bg-neutral-100 dark:hover:bg-neutral-800/80 transition-colors"
               >
                 <ArrowDownCircle class="w-3.5 h-3.5 text-rose-500 flex-shrink-0" />
-                <span>全部下线 (Down)</span>
+                <span>下线 (Down)</span>
               </button>
               <button
                 @click.stop="executeStackMenuAction(stack.name, 'upgrade')"
