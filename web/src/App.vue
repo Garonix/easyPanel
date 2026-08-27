@@ -149,21 +149,12 @@ onUnmounted(() => {
   <!-- Full Screen Left-Right Split Container -->
   <div class="h-screen w-screen overflow-hidden flex flex-row bg-neutral-50 dark:bg-neutral-950 text-neutral-900 dark:text-neutral-100 font-sans transition-colors duration-200">
     
-    <!-- LEFT PANE: Full-Height Terminal Sidebar -->
-    <Transition
-      enter-active-class="transition-all duration-300 ease-out transform"
-      enter-from-class="-translate-x-full opacity-0"
-      enter-to-class="translate-x-0 opacity-100"
-      leave-active-class="transition-all duration-200 ease-in transform"
-      leave-from-class="translate-x-0 opacity-100"
-      leave-to-class="-translate-x-full opacity-0"
-    >
-      <TerminalSidebar 
-        v-if="isTerminalOpen"
-        v-model:isOpen="isTerminalOpen"
-        @notify="showNotification"
-      />
-    </Transition>
+    <!-- LEFT PANE: Full-Height Terminal Sidebar (Smooth in-flow width transition) -->
+    <TerminalSidebar 
+      :isOpen="isTerminalOpen"
+      @update:isOpen="(v) => isTerminalOpen = v"
+      @notify="showNotification"
+    />
 
     <!-- Floating Dock Button to open Terminal when closed -->
     <Transition
@@ -185,7 +176,7 @@ onUnmounted(() => {
     </Transition>
 
     <!-- RIGHT PANE: Entire Panel Interface (Navbar + Scrollable Main Content + Footer) -->
-    <div class="flex-1 flex flex-col h-full overflow-hidden min-w-0">
+    <div class="flex-1 flex flex-col h-full overflow-hidden min-w-0 transition-all duration-300 ease-in-out">
       
       <!-- Navbar at the top of the right pane -->
       <Navbar 
