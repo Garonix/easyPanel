@@ -52,23 +52,29 @@ function toggleCollapse(stackName) {
 
 function getStackPorts(stack) {
   if (!stack || !stack.containers) return []
-  const ports = []
-  const seen = new Set()
+  const hostPorts = new Set()
 
   for (const c of stack.containers) {
     if (c.ports && Array.isArray(c.ports)) {
       for (const p of c.ports) {
         if (p.publicPort) {
-          const key = `${p.publicPort}:${p.privatePort}/${p.type}`
-          if (!seen.has(key)) {
-            seen.add(key)
-            ports.push(p)
-          }
+          hostPorts.add(p.publicPort)
         }
       }
     }
   }
-  return ports.sort((a, b) => (a.publicPort || 0) - (b.publicPort || 0))
+  return Array.from(hostPorts).sort((a, b) => a - b)
+}
+
+function getHostPorts(c) {
+  if (!c || !c.ports || !Array.isArray(c.ports)) return []
+  const pts = new Set()
+  for (const p of c.ports) {
+    if (p.publicPort) {
+      pts.add(p.publicPort)
+    }
+  }
+  return Array.from(pts).sort((a, b) => a - b)
 }
 
 async function handleContainerAction(container, action) {
@@ -222,20 +228,20 @@ onMounted(() => {
             </div>
           </div>
 
-          <!-- Center: Aggregated Port Mappings Preview -->
+          <!-- Center: Host Ports Preview -->
           <div class="flex-1 flex items-center justify-center min-w-[140px] px-2">
             <div v-if="getStackPorts(stack).length > 0" class="flex items-center gap-1.5 flex-wrap justify-center">
               <span 
-                v-for="(p, pIdx) in getStackPorts(stack)" 
-                :key="pIdx"
-                class="px-2 py-0.5 rounded bg-blue-500/10 dark:bg-blue-500/15 text-blue-600 dark:text-blue-400 border border-blue-500/25 font-mono text-[11px] font-semibold whitespace-nowrap"
-                title="宿主机映射端口"
+                v-for="pt in getStackPorts(stack)" 
+                :key="pt"
+                class="px-2 py-0.5 rounded bg-blue-500/10 dark:bg-blue-500/15 text-blue-600 dark:text-blue-400 border border-blue-500/25 font-mono text-[11px] font-bold whitespace-nowrap"
+                title="占用宿主机端口"
               >
-                :{{ p.publicPort }}<span class="text-neutral-400 dark:text-neutral-500 text-[10px] font-normal">→{{ p.privatePort }}</span>
+                :{{ pt }}
               </span>
             </div>
             <span v-else class="text-[11px] text-neutral-400 font-mono italic">
-              无端口映射
+              无端口占用
             </span>
           </div>
 
@@ -288,7 +294,7 @@ onMounted(() => {
                 <th class="py-2.5 px-4">容器名 · 服务</th>
                 <th class="py-2.5 px-4">镜像</th>
                 <th class="py-2.5 px-4">状态</th>
-                <th class="py-2.5 px-4">端口映射</th>
+                <th class="py-2.5 px-4">占用端口</th>
                 <th class="py-2.5 px-4 text-right">操作</th>
               </tr>
             </thead>
@@ -328,14 +334,15 @@ onMounted(() => {
                 </td>
 
                 <!-- Ports -->
-                <td class="py-3 px-4 text-[11px] text-neutral-500 dark:text-neutral-400">
-                  <div v-if="c.ports && c.ports.length > 0" class="flex flex-wrap gap-1">
+                <td class="py-3 px-4 text-[11px] whitespace-nowrap">
+                  <div v-if="getHostPorts(c).length > 0" class="flex flex-wrap gap-1">
                     <span 
-                      v-for="(p, pIdx) in c.ports" 
-                      :key="pIdx"
-                      class="px-1.5 py-0.5 rounded bg-neutral-100 dark:bg-neutral-800 text-neutral-700 dark:text-neutral-300 font-mono text-[10px]"
+                      v-for="pt in getHostPorts(c)" 
+                      :key="pt"
+                      class="px-1.5 py-0.5 rounded bg-blue-500/10 dark:bg-blue-500/15 text-blue-600 dark:text-blue-400 border border-blue-500/25 font-mono text-[10px] font-bold"
+                      title="占用宿主机端口"
                     >
-                      <template v-if="p.publicPort">{{ p.publicPort }}:</template>{{ p.privatePort }}/{{ p.type }}
+                      :{{ pt }}
                     </span>
                   </div>
                   <span v-else class="text-neutral-400">-</span>
@@ -410,7 +417,7 @@ onMounted(() => {
                 <th class="py-3 px-4">容器名</th>
                 <th class="py-3 px-4">镜像</th>
                 <th class="py-3 px-4">状态</th>
-                <th class="py-3 px-4">端口映射</th>
+                <th class="py-3 px-4">占用端口</th>
                 <th class="py-3 px-4 text-right">操作</th>
               </tr>
             </thead>
@@ -450,14 +457,15 @@ onMounted(() => {
                 </td>
 
                 <!-- Ports -->
-                <td class="py-3 px-4 text-[11px] text-neutral-500 dark:text-neutral-400">
-                  <div v-if="c.ports && c.ports.length > 0" class="flex flex-wrap gap-1">
+                <td class="py-3 px-4 text-[11px] whitespace-nowrap">
+                  <div v-if="getHostPorts(c).length > 0" class="flex flex-wrap gap-1">
                     <span 
-                      v-for="(p, pIdx) in c.ports" 
-                      :key="pIdx"
-                      class="px-1.5 py-0.5 rounded bg-neutral-100 dark:bg-neutral-800 text-neutral-700 dark:text-neutral-300 font-mono text-[10px]"
+                      v-for="pt in getHostPorts(c)" 
+                      :key="pt"
+                      class="px-1.5 py-0.5 rounded bg-blue-500/10 dark:bg-blue-500/15 text-blue-600 dark:text-blue-400 border border-blue-500/25 font-mono text-[10px] font-bold"
+                      title="占用宿主机端口"
                     >
-                      <template v-if="p.publicPort">{{ p.publicPort }}:</template>{{ p.privatePort }}/{{ p.type }}
+                      :{{ pt }}
                     </span>
                   </div>
                   <span v-else class="text-neutral-400">-</span>

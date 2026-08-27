@@ -14,14 +14,12 @@ import { listenSystemStream, fetchOverview } from './api/client'
 // Tabs: 3 core tabs
 const currentTab = ref('dashboard')
 
-// Left Sidebar Terminal State
+// Left Sidebar Terminal State - Default Hidden
 const isTerminalOpen = ref(false)
 
 function initTerminalState() {
-  const saved = localStorage.getItem('finalpanel_terminal_open')
-  if (saved !== null) {
-    isTerminalOpen.value = saved === 'true'
-  }
+  // Strictly default to false (hidden)
+  isTerminalOpen.value = false
 }
 
 function toggleTerminal() {
