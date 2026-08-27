@@ -156,7 +156,7 @@ onMounted(() => {
     <!-- Compose Stacks Section -->
     <div v-if="overview?.stacks && overview.stacks.length > 0" class="space-y-4">
       <div class="text-xs font-semibold uppercase tracking-wider text-neutral-400">
-        Docker Compose 项目栈 ({{ overview.stacks.length }})
+        Docker Compose 项目栈 · {{ overview.stacks.length }} 项目
       </div>
 
       <div 
@@ -222,10 +222,10 @@ onMounted(() => {
         <!-- Stack Container Table -->
         <div v-show="!collapsedStacks[stack.name]" class="overflow-x-auto">
           <table class="w-full text-left text-xs">
-            <thead class="bg-neutral-50/50 dark:bg-neutral-900/50 text-neutral-400 font-medium border-b border-neutral-200/50 dark:border-neutral-800/50">
+            <thead class="bg-neutral-50/50 dark:bg-neutral-900/50 text-neutral-400 font-medium border-b border-neutral-200/50 dark:border-neutral-800/50 whitespace-nowrap">
               <tr>
-                <th class="py-2.5 px-4">容器名 / 服务</th>
-                <th class="py-2.5 px-4">镜像 (Image)</th>
+                <th class="py-2.5 px-4">容器名 · 服务</th>
+                <th class="py-2.5 px-4">镜像</th>
                 <th class="py-2.5 px-4">状态</th>
                 <th class="py-2.5 px-4">端口映射</th>
                 <th class="py-2.5 px-4 text-right">操作</th>
@@ -338,16 +338,16 @@ onMounted(() => {
     <!-- Standalone Containers Section -->
     <div v-if="overview?.standalone && overview.standalone.length > 0" class="space-y-4">
       <div class="text-xs font-semibold uppercase tracking-wider text-neutral-400">
-        独立容器 ({{ overview.standalone.length }})
+        独立容器 · {{ overview.standalone.length }} 容器
       </div>
 
       <div class="card-base overflow-hidden">
         <div class="overflow-x-auto">
           <table class="w-full text-left text-xs">
-            <thead class="bg-neutral-50/80 dark:bg-neutral-950/80 text-neutral-400 font-medium border-b border-neutral-200 dark:border-neutral-800">
+            <thead class="bg-neutral-50/80 dark:bg-neutral-950/80 text-neutral-400 font-medium border-b border-neutral-200 dark:border-neutral-800 whitespace-nowrap">
               <tr>
                 <th class="py-3 px-4">容器名</th>
-                <th class="py-3 px-4">镜像 (Image)</th>
+                <th class="py-3 px-4">镜像</th>
                 <th class="py-3 px-4">状态</th>
                 <th class="py-3 px-4">端口映射</th>
                 <th class="py-3 px-4 text-right">操作</th>

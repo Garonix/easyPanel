@@ -180,7 +180,7 @@ onUnmounted(() => {
     <footer class="border-t border-neutral-200 dark:border-neutral-800/80 py-4 text-center text-xs text-neutral-400 font-mono">
       <div class="max-w-7xl mx-auto px-4 flex flex-col sm:flex-row items-center justify-between gap-2">
         <span>FinalPanel · 极简轻量本地运维面板</span>
-        <span class="text-[11px] text-neutral-400">快捷键: [1] 概览 · [2] 进程与端口 · [3] Docker · [4] 网页终端</span>
+        <span class="text-[11px] text-neutral-400">快捷键: 1 概览 · 2 进程与端口 · 3 Docker · 4 网页终端</span>
       </div>
     </footer>
 

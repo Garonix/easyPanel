@@ -67,7 +67,7 @@ async function handleKill(force = false) {
   try {
     await killProcess(props.pid, force)
     emit('notify', { 
-      message: `已成功${force ? '强制强杀' : '终止'}进程 (PID ${props.pid})`, 
+      message: `已成功${force ? '强杀' : '终止'}进程 PID ${props.pid}`, 
       type: 'success' 
     })
     emit('killed', props.pid)
@@ -169,7 +169,7 @@ watch(() => props.pid, (val) => {
             <div class="p-4 rounded-xl bg-neutral-50 dark:bg-neutral-900/60 border border-neutral-200 dark:border-neutral-800">
               <div class="flex items-center gap-1.5 text-xs text-neutral-400 mb-1">
                 <Cpu class="w-3.5 h-3.5 text-neutral-500" />
-                <span>CPU 占用率</span>
+                <span>CPU 利用率</span>
               </div>
               <div class="text-2xl font-bold font-mono text-neutral-900 dark:text-white">
                 {{ process?.cpuPercent?.toFixed(1) || '0.0' }}%
@@ -179,7 +179,7 @@ watch(() => props.pid, (val) => {
             <div class="p-4 rounded-xl bg-neutral-50 dark:bg-neutral-900/60 border border-neutral-200 dark:border-neutral-800">
               <div class="flex items-center gap-1.5 text-xs text-neutral-400 mb-1">
                 <Layers class="w-3.5 h-3.5 text-neutral-500" />
-                <span>物理内存 (RSS)</span>
+                <span>物理内存</span>
               </div>
               <div class="text-2xl font-bold font-mono text-neutral-900 dark:text-white">
                 {{ process?.memoryMb?.toFixed(1) || '0.0' }} <span class="text-xs text-neutral-400 font-normal">MB</span>
@@ -192,7 +192,7 @@ watch(() => props.pid, (val) => {
             <div class="flex items-center justify-between">
               <span class="text-xs font-semibold text-neutral-700 dark:text-neutral-300 flex items-center gap-1.5">
                 <Network class="w-3.5 h-3.5 text-blue-500" />
-                <span>绑定的监听端口 ({{ process?.ports?.length || 0 }})</span>
+                <span>绑定的监听端口 · {{ process?.ports?.length || 0 }}</span>
               </span>
             </div>
 
@@ -209,7 +209,7 @@ watch(() => props.pid, (val) => {
               </button>
             </div>
             <div v-else class="text-xs text-neutral-400 italic">
-              该进程未直接绑定监听任何 TCP/UDP 端口
+              该进程未直接绑定监听任何 TCP 或 UDP 端口
             </div>
           </div>
 
@@ -239,7 +239,7 @@ watch(() => props.pid, (val) => {
             <!-- Working Directory -->
             <div v-if="process?.cwd" class="flex flex-col gap-1 py-2 border-b border-neutral-100 dark:border-neutral-800/80">
               <span class="text-neutral-400 flex items-center gap-1.5">
-                <Folder class="w-3.5 h-3.5" /> 工作目录 (CWD)
+                <Folder class="w-3.5 h-3.5" /> 工作目录
               </span>
               <span class="font-mono text-neutral-700 dark:text-neutral-300 break-all bg-neutral-100 dark:bg-neutral-900 p-2 rounded-lg">
                 {{ process.cwd }}
@@ -250,7 +250,7 @@ watch(() => props.pid, (val) => {
             <div class="flex flex-col gap-1.5 py-2">
               <div class="flex items-center justify-between">
                 <span class="text-neutral-400 flex items-center gap-1.5">
-                  <Terminal class="w-3.5 h-3.5" /> 完整启动命令 (Cmdline)
+                  <Terminal class="w-3.5 h-3.5" /> 完整启动命令
                 </span>
                 <button
                   @click="copyCmdline"
@@ -279,17 +279,15 @@ watch(() => props.pid, (val) => {
               @click="handleKill(false)"
               :disabled="isKilling"
               class="px-3.5 py-2 rounded-lg text-xs font-medium bg-neutral-200 hover:bg-rose-100 text-neutral-800 hover:text-rose-700 dark:bg-neutral-800 dark:hover:bg-rose-950 dark:text-neutral-200 dark:hover:text-rose-300 transition-colors btn-interaction disabled:opacity-60"
-              title="发送 SIGTERM 优雅退出"
             >
-              优雅终止 (SIGTERM)
+              终止
             </button>
             <button
               @click="handleKill(true)"
               :disabled="isKilling"
               class="px-3.5 py-2 rounded-lg text-xs font-medium bg-rose-600 hover:bg-rose-700 text-white shadow-sm transition-colors btn-interaction disabled:opacity-60"
-              title="发送 SIGKILL 强制杀死"
             >
-              强制强杀 (kill -9)
+              强制强杀
             </button>
           </div>
         </div>

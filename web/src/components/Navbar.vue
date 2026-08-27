@@ -44,7 +44,7 @@ const tabs = [
 const hostDisplay = computed(() => {
   if (!props.systemData?.host) return '连接中...'
   const h = props.systemData.host
-  return `${h.hostname} (${h.os} · ${h.cpuCores}C)`
+  return `${h.hostname} · ${h.os} · ${h.cpuCores} 核心`
 })
 </script>
 

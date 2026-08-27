@@ -165,7 +165,7 @@ onUnmounted(() => {
                 {{ container?.displayName || 'Container Logs' }}
               </h3>
               <p class="text-[11px] font-mono text-neutral-400 truncate">
-                {{ container?.image }} ({{ container?.shortId }})
+                {{ container?.image }} · {{ container?.shortId }}
               </p>
             </div>
           </div>

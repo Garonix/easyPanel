@@ -133,7 +133,7 @@ onMounted(() => {
         >
           <span class="w-1.5 h-1.5 rounded-full bg-rose-500"></span>
           <strong class="font-bold">:{{ occ.port }}</strong>
-          <span v-if="occ.processName" class="text-[10px] text-neutral-400 max-w-[100px] truncate">({{ occ.processName }})</span>
+          <span v-if="occ.processName" class="text-[10px] text-neutral-400 max-w-[100px] truncate">· {{ occ.processName }}</span>
         </span>
       </div>
     </div>

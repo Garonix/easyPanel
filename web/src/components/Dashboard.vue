@@ -106,7 +106,7 @@ function getProgressColor(percent) {
           </div>
           <!-- Swap -->
           <div class="flex items-center justify-between text-[11px] font-mono text-neutral-500 dark:text-neutral-400">
-            <span>Swap ({{ swapPercent }}%)</span>
+            <span>Swap · {{ swapPercent }}%</span>
             <span>{{ formatBytes(data?.memory?.swapUsed) }} / {{ formatBytes(data?.memory?.swapTotal) }}</span>
           </div>
         </div>
@@ -157,7 +157,7 @@ function getProgressColor(percent) {
           <div class="flex items-center justify-between text-xs text-neutral-500 dark:text-neutral-400 font-medium mb-3">
             <span class="flex items-center gap-1.5">
               <Clock class="w-3.5 h-3.5 text-neutral-600 dark:text-neutral-300" />
-              运行时间 (Uptime)
+              运行时间
             </span>
             <span class="font-mono text-[10px] px-1.5 py-0.5 rounded bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 font-medium">
               ONLINE
@@ -185,7 +185,7 @@ function getProgressColor(percent) {
         <div class="flex items-center justify-between mb-4">
           <h3 class="text-sm font-semibold text-neutral-900 dark:text-white flex items-center gap-2">
             <Cpu class="w-4 h-4 text-neutral-500" />
-            CPU 核心分布 ({{ data?.cpu?.coresPercent?.length || 0 }} Cores)
+            CPU 核心分布 · {{ data?.cpu?.coresPercent?.length || 0 }} 核心
           </h3>
           <span class="text-xs font-mono text-neutral-400 truncate max-w-[200px]">
             {{ data?.host?.cpuModel || 'CPU Processor' }}
@@ -216,7 +216,7 @@ function getProgressColor(percent) {
         <div class="flex items-center justify-between mb-4">
           <h3 class="text-sm font-semibold text-neutral-900 dark:text-white flex items-center gap-2">
             <HardDrive class="w-4 h-4 text-neutral-500" />
-            磁盘挂载点 ({{ data?.disks?.length || 0 }})
+            磁盘挂载点 · {{ data?.disks?.length || 0 }} 挂载点
           </h3>
         </div>
 
@@ -229,10 +229,10 @@ function getProgressColor(percent) {
             <div class="flex items-center justify-between text-xs mb-1.5">
               <div class="flex items-center gap-2">
                 <span class="font-bold font-mono text-neutral-900 dark:text-white">{{ disk.path }}</span>
-                <span class="text-[10px] font-mono text-neutral-400">({{ disk.device }})</span>
+                <span class="text-[10px] font-mono text-neutral-400">· {{ disk.device }}</span>
               </div>
               <div class="font-mono text-neutral-600 dark:text-neutral-300 font-medium">
-                {{ formatBytes(disk.used) }} / {{ formatBytes(disk.total) }} ({{ disk.usedPercent.toFixed(1) }}%)
+                {{ formatBytes(disk.used) }} / {{ formatBytes(disk.total) }} · {{ disk.usedPercent.toFixed(1) }}%
               </div>
             </div>
 
