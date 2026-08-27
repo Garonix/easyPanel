@@ -820,9 +820,9 @@ onMounted(() => {
                 </div>
               </th>
 
-              <!-- Ports / Command Header -->
-              <th class="py-3 px-4">
-                <span>绑定端口 · 启动命令</span>
+              <!-- Ports Header -->
+              <th class="py-3 px-4 w-36">
+                <span>绑定端口</span>
               </th>
 
               <th class="py-3 px-4 text-right w-36">操作</th>
@@ -875,9 +875,9 @@ onMounted(() => {
                   {{ item.totalMemoryMb ? item.totalMemoryMb.toFixed(1) + ' MB' : '-' }}
                 </td>
 
-                <!-- Ports / Cmdline -->
-                <td class="py-3 px-4">
-                  <div class="flex items-center gap-1.5 flex-wrap">
+                <!-- Ports -->
+                <td class="py-3 px-4 whitespace-nowrap">
+                  <div v-if="item.ports && item.ports.length > 0" class="flex items-center gap-1 flex-wrap">
                     <button
                       v-for="pt in item.ports"
                       :key="pt"
@@ -887,10 +887,8 @@ onMounted(() => {
                     >
                       :{{ pt }}
                     </button>
-                    <span class="text-[11px] text-neutral-400 font-sans italic truncate max-w-sm">
-                      包含 PID {{ item.pids.join(', ') }}
-                    </span>
                   </div>
+                  <span v-else class="text-neutral-400">-</span>
                 </td>
 
                 <!-- Batch Actions -->
@@ -931,7 +929,13 @@ onMounted(() => {
 
                   <!-- Sub Name -->
                   <td class="py-2 px-4 text-neutral-600 dark:text-neutral-400 text-[11px] font-sans whitespace-nowrap">
-                    <span class="truncate max-w-[160px]">{{ sub.name }}</span>
+                    <span 
+                      @click="openInspect(sub.pid)"
+                      class="truncate max-w-[180px] cursor-pointer hover:text-emerald-500 transition-colors" 
+                      :title="sub.cmdline"
+                    >
+                      {{ sub.name }}
+                    </span>
                   </td>
 
                   <!-- Sub User -->
@@ -949,11 +953,20 @@ onMounted(() => {
                     {{ sub.memoryMb ? sub.memoryMb.toFixed(1) + ' MB' : '-' }}
                   </td>
 
-                  <!-- Sub Command -->
-                  <td class="py-2 px-4 max-w-xs md:max-w-md lg:max-w-lg">
-                    <div class="truncate text-[10px] text-neutral-400 font-mono" :title="sub.cmdline">
-                      {{ sub.cmdline || sub.name }}
+                  <!-- Sub Ports -->
+                  <td class="py-2 px-4 whitespace-nowrap">
+                    <div v-if="sub.ports && sub.ports.length > 0" class="flex items-center gap-1 flex-wrap">
+                      <button
+                        v-for="pt in sub.ports"
+                        :key="pt"
+                        @click="jumpToPort(pt)"
+                        class="px-1.5 py-0.5 rounded bg-blue-500/10 hover:bg-blue-500/20 text-blue-600 dark:text-blue-400 border border-blue-500/30 text-[10px] font-bold"
+                        title="点击在端口管理中定位"
+                      >
+                        :{{ pt }}
+                      </button>
                     </div>
+                    <span v-else class="text-neutral-400 text-[11px]">-</span>
                   </td>
 
                   <!-- Sub Action -->
@@ -996,7 +1009,7 @@ onMounted(() => {
                 <td class="py-3 px-4 font-sans whitespace-nowrap">
                   <div 
                     @click="openInspect(item.pid)"
-                    class="font-semibold text-neutral-900 dark:text-white truncate max-w-[180px] cursor-pointer hover:text-emerald-500 transition-colors"
+                    class="font-semibold text-neutral-900 dark:text-white truncate max-w-[200px] cursor-pointer hover:text-emerald-500 transition-colors"
                     :title="item.cmdline"
                   >
                     {{ item.name }}
@@ -1023,9 +1036,9 @@ onMounted(() => {
                   {{ item.memoryMb ? item.memoryMb.toFixed(1) + ' MB' : '-' }}
                 </td>
 
-                <!-- Bound Ports & Command Line -->
-                <td class="py-3 px-4 max-w-xs md:max-w-md lg:max-w-lg">
-                  <div class="flex items-center gap-1.5 flex-wrap mb-1">
+                <!-- Bound Ports -->
+                <td class="py-3 px-4 whitespace-nowrap">
+                  <div v-if="item.ports && item.ports.length > 0" class="flex items-center gap-1.5 flex-wrap">
                     <button
                       v-for="pt in item.ports"
                       :key="pt"
@@ -1036,9 +1049,7 @@ onMounted(() => {
                       :{{ pt }}
                     </button>
                   </div>
-                  <div class="truncate text-[11px] text-neutral-400 font-mono" :title="item.cmdline">
-                    {{ item.cmdline || item.name }}
-                  </div>
+                  <span v-else class="text-neutral-400">-</span>
                 </td>
 
                 <!-- Actions -->
