@@ -19,10 +19,13 @@ import {
   ArrowDownCircle,
   MoreVertical,
   Trash2,
+  FolderCog,
+  Folder,
+  Plus,
   X,
   Terminal as TerminalIcon
 } from 'lucide-vue-next'
-import { fetchDockerOverview, containerAction, stackAction } from '../api/client'
+import { fetchDockerOverview, containerAction, stackAction, fetchScanPaths, saveScanPaths } from '../api/client'
 import PortFinder from './PortFinder.vue'
 
 const emit = defineEmits(['notify', 'viewLogs', 'viewExec'])
@@ -39,6 +42,60 @@ const clearModal = ref({
   stack: null,
   loading: false
 })
+
+const scanPathsModal = ref({
+  visible: false,
+  paths: [],
+  newPath: '',
+  loading: false,
+  saving: false
+})
+
+async function openScanPathsModal() {
+  scanPathsModal.value.loading = true
+  scanPathsModal.value.visible = true
+  try {
+    const res = await fetchScanPaths()
+    scanPathsModal.value.paths = res.paths || []
+  } catch (err) {
+    emit('notify', { message: '获取扫描目录失败: ' + err.message, type: 'error' })
+  } finally {
+    scanPathsModal.value.loading = false
+  }
+}
+
+function addScanPath(pathToAdd) {
+  const p = (pathToAdd || scanPathsModal.value.newPath || '').trim()
+  if (!p) return
+  if (scanPathsModal.value.paths.includes(p)) {
+    emit('notify', { message: '该路径已在列表中', type: 'warning' })
+    return
+  }
+  scanPathsModal.value.paths.push(p)
+  scanPathsModal.value.newPath = ''
+}
+
+function removeScanPath(index) {
+  scanPathsModal.value.paths.splice(index, 1)
+}
+
+async function handleSaveScanPaths() {
+  if (scanPathsModal.value.paths.length === 0) {
+    emit('notify', { message: '请至少保留一个扫描路径', type: 'warning' })
+    return
+  }
+  scanPathsModal.value.saving = true
+  try {
+    await saveScanPaths(scanPathsModal.value.paths)
+    emit('notify', { message: '扫描目录设置成功，正在重新扫描...', type: 'success' })
+    scanPathsModal.value.visible = false
+    await loadDocker()
+  } catch (err) {
+    emit('notify', { message: '保存失败: ' + err.message, type: 'error' })
+  } finally {
+    scanPathsModal.value.saving = false
+  }
+}
 
 async function loadDocker() {
   loading.value = true
@@ -230,6 +287,16 @@ onUnmounted(() => {
 
       <!-- Action Buttons -->
       <div class="flex items-center gap-2">
+        <!-- Scan Paths Settings Button -->
+        <button
+          @click="openScanPathsModal"
+          class="flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium bg-neutral-100 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-300 border border-neutral-200 dark:border-neutral-700 hover:text-neutral-900 dark:hover:text-white transition-colors btn-interaction"
+          title="配置 Docker Compose 项目自动扫描根目录"
+        >
+          <FolderCog class="w-3.5 h-3.5 text-blue-500" />
+          <span>扫描目录设置</span>
+        </button>
+
         <!-- Port Finder Toggle -->
         <button
           @click="showPortFinder = !showPortFinder"
@@ -692,6 +759,115 @@ onUnmounted(() => {
               <RefreshCw v-if="clearModal.loading" class="w-3.5 h-3.5 animate-spin" />
               <Trash2 v-else class="w-3.5 h-3.5" />
               <span>{{ clearModal.loading ? '正在执行清除...' : '确认清除' }}</span>
+            </button>
+          </div>
+
+        </div>
+      </div>
+    </Teleport>
+
+    <!-- Scan Paths Settings Modal -->
+    <Teleport to="body">
+      <div 
+        v-if="scanPathsModal.visible"
+        class="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4"
+        @click.self="!scanPathsModal.saving && (scanPathsModal.visible = false)"
+      >
+        <div class="bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 rounded-2xl shadow-2xl max-w-lg w-full p-6 space-y-4 animate-in fade-in zoom-in-95 duration-150">
+          
+          <div class="flex items-start justify-between gap-3">
+            <div class="flex items-center gap-2.5">
+              <div class="p-2 rounded-xl bg-blue-500/10 text-blue-600 dark:text-blue-400">
+                <FolderCog class="w-5 h-5" />
+              </div>
+              <div>
+                <h3 class="text-base font-bold text-neutral-900 dark:text-white">
+                  Compose 项目扫描目录
+                </h3>
+                <p class="text-xs text-neutral-400 mt-0.5">
+                  FinalPanel 会自动遍历这些根目录以纳管所有已上线或已下线的 Compose 栈
+                </p>
+              </div>
+            </div>
+            <button 
+              @click="scanPathsModal.visible = false"
+              class="p-1 rounded-lg text-neutral-400 hover:text-neutral-700 dark:hover:text-neutral-200"
+            >
+              <X class="w-4 h-4" />
+            </button>
+          </div>
+
+          <!-- Add Path Input -->
+          <div class="flex items-center gap-2">
+            <div class="relative flex-1">
+              <Folder class="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-neutral-400" />
+              <input
+                v-model="scanPathsModal.newPath"
+                @keydown.enter.prevent="addScanPath()"
+                type="text"
+                placeholder="输入绝对路径 (如 /home/docker)"
+                class="w-full pl-9 pr-3 py-2 rounded-xl text-xs font-mono bg-neutral-50 dark:bg-neutral-950 border border-neutral-200 dark:border-neutral-800 text-neutral-900 dark:text-white placeholder:text-neutral-400 focus:outline-none focus:border-blue-500"
+              />
+            </div>
+            <button
+              @click="addScanPath()"
+              class="flex items-center gap-1 px-3.5 py-2 rounded-xl text-xs font-medium bg-neutral-900 dark:bg-neutral-100 text-white dark:text-neutral-900 hover:bg-neutral-800 dark:hover:bg-neutral-200 transition-colors btn-interaction flex-shrink-0"
+            >
+              <Plus class="w-3.5 h-3.5" />
+              <span>添加</span>
+            </button>
+          </div>
+
+          <!-- Quick Presets -->
+          <div class="flex items-center gap-2 flex-wrap text-[11px] font-mono">
+            <span class="text-neutral-400">快捷添加:</span>
+            <button
+              v-for="preset in ['/home/docker', '/root/projects', '/opt/docker']"
+              :key="preset"
+              @click="addScanPath(preset)"
+              class="px-2 py-0.5 rounded bg-neutral-100 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-300 hover:bg-blue-500/10 hover:text-blue-600 transition-colors"
+            >
+              + {{ preset }}
+            </button>
+          </div>
+
+          <!-- Paths List -->
+          <div class="space-y-2 max-h-56 overflow-y-auto pr-1">
+            <div 
+              v-for="(p, idx) in scanPathsModal.paths" 
+              :key="idx"
+              class="flex items-center justify-between p-2.5 rounded-xl bg-neutral-50 dark:bg-neutral-950/70 border border-neutral-200/60 dark:border-neutral-800/80 text-xs font-mono group"
+            >
+              <div class="flex items-center gap-2 truncate">
+                <Folder class="w-3.5 h-3.5 text-blue-500 flex-shrink-0" />
+                <span class="text-neutral-800 dark:text-neutral-200 truncate">{{ p }}</span>
+              </div>
+              <button
+                @click="removeScanPath(idx)"
+                class="p-1 rounded text-neutral-400 hover:text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-colors"
+                title="删除此目录"
+              >
+                <X class="w-3.5 h-3.5" />
+              </button>
+            </div>
+          </div>
+
+          <!-- Footer -->
+          <div class="flex items-center justify-end gap-2 pt-2 border-t border-neutral-100 dark:border-neutral-800/80 font-sans">
+            <button
+              @click="scanPathsModal.visible = false"
+              :disabled="scanPathsModal.saving"
+              class="px-4 py-2 rounded-xl text-xs font-medium bg-neutral-100 hover:bg-neutral-200 dark:bg-neutral-800 dark:hover:bg-neutral-700 text-neutral-700 dark:text-neutral-300 transition-colors btn-interaction disabled:opacity-50"
+            >
+              取消
+            </button>
+            <button
+              @click="handleSaveScanPaths"
+              :disabled="scanPathsModal.saving"
+              class="flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-medium bg-blue-600 hover:bg-blue-700 text-white shadow-sm shadow-blue-600/30 transition-all btn-interaction disabled:opacity-50"
+            >
+              <RefreshCw v-if="scanPathsModal.saving" class="w-3.5 h-3.5 animate-spin" />
+              <span>{{ scanPathsModal.saving ? '保存中...' : '保存并重新扫描' }}</span>
             </button>
           </div>
 

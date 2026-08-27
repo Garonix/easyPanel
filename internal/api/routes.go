@@ -37,6 +37,8 @@ func SetupRouter(r *gin.Engine) {
 		api.POST("/docker/stack/action", handleStackAction)
 		api.GET("/docker/container/logs", handleContainerLogs)
 		api.GET("/docker/container/exec/ws", terminal.HandleContainerExec)
+		api.GET("/docker/scan-paths", handleGetDockerScanPaths)
+		api.POST("/docker/scan-paths", handleSetDockerScanPaths)
 
 		// Terminal
 		api.GET("/terminal/ws", terminal.HandleHostTerminal)
@@ -374,3 +376,27 @@ func cleanDockerLogLine(raw []byte) string {
 	}
 	return string(raw)
 }
+
+func handleGetDockerScanPaths(c *gin.Context) {
+	c.JSON(http.StatusOK, gin.H{"paths": docker.GetScanPaths()})
+}
+
+type SetScanPathsRequest struct {
+	Paths []string `json:"paths" binding:"required"`
+}
+
+func handleSetDockerScanPaths(c *gin.Context) {
+	var req SetScanPathsRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid request body: paths array is required"})
+		return
+	}
+
+	if err := docker.SetScanPaths(req.Paths); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{"message": "扫描路径已保存", "paths": docker.GetScanPaths()})
+}
+

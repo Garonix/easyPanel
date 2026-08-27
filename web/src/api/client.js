@@ -94,6 +94,23 @@ export async function stackAction(name, action) {
   return data
 }
 
+export async function fetchScanPaths() {
+  const res = await fetch(`${API_BASE}/docker/scan-paths`)
+  if (!res.ok) throw new Error('Failed to fetch scan paths')
+  return res.json()
+}
+
+export async function saveScanPaths(paths) {
+  const res = await fetch(`${API_BASE}/docker/scan-paths`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ paths })
+  })
+  const data = await res.json()
+  if (!res.ok) throw new Error(data.error || 'Failed to save scan paths')
+  return data
+}
+
 export async function fetchContainerLogs(id, tail = 150) {
   const res = await fetch(`${API_BASE}/docker/container/logs?id=${id}&tail=${tail}`)
   if (!res.ok) throw new Error('Failed to fetch container logs')

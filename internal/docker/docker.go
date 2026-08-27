@@ -5,8 +5,11 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -14,6 +17,56 @@ import (
 	"github.com/docker/docker/api/types/container"
 	"github.com/docker/docker/client"
 )
+
+var (
+	scanPathsLock sync.RWMutex
+	scanPaths     = []string{"/home/docker", "/root/projects"}
+	configPath    = "/root/projects/FinalPanel/docker_scan_paths.json"
+)
+
+func init() {
+	loadScanPaths()
+}
+
+func loadScanPaths() {
+	data, err := os.ReadFile(configPath)
+	if err == nil {
+		var paths []string
+		if err := json.Unmarshal(data, &paths); err == nil && len(paths) > 0 {
+			scanPaths = paths
+		}
+	}
+}
+
+func GetScanPaths() []string {
+	scanPathsLock.RLock()
+	defer scanPathsLock.RUnlock()
+	res := make([]string, len(scanPaths))
+	copy(res, scanPaths)
+	return res
+}
+
+func SetScanPaths(paths []string) error {
+	scanPathsLock.Lock()
+	defer scanPathsLock.Unlock()
+
+	var cleaned []string
+	seen := make(map[string]bool)
+	for _, p := range paths {
+		p = strings.TrimSpace(p)
+		if p != "" && !seen[p] {
+			seen[p] = true
+			cleaned = append(cleaned, p)
+		}
+	}
+
+	scanPaths = cleaned
+	data, err := json.MarshalIndent(cleaned, "", "  ")
+	if err == nil {
+		_ = os.WriteFile(configPath, data, 0644)
+	}
+	return nil
+}
 
 type ContainerInfo struct {
 	ID          string            `json:"id"`
@@ -218,11 +271,20 @@ func (m *DockerManager) GetOverview() (*DockerOverview, error) {
 
 				stack, exists := stacksMap[item.Name]
 				if !exists {
+					ports := parseComposeHostPorts(configFile)
+					var containers []ContainerInfo
+					if len(ports) > 0 {
+						containers = append(containers, ContainerInfo{
+							DisplayName: item.Name,
+							Status:      "未启动",
+							Ports:       ports,
+						})
+					}
 					stacksMap[item.Name] = &ComposeStack{
 						Name:       item.Name,
 						WorkingDir: workDir,
 						ConfigFile: configFile,
-						Containers: []ContainerInfo{},
+						Containers: containers,
 						Total:      0,
 						Running:    0,
 					}
@@ -233,6 +295,34 @@ func (m *DockerManager) GetOverview() (*DockerOverview, error) {
 					if stack.ConfigFile == "" && configFile != "" {
 						stack.ConfigFile = configFile
 					}
+				}
+			}
+		}
+	}
+
+	// 3. Scan user configured directories (e.g. /home/docker, /root/projects)
+	for _, dir := range GetScanPaths() {
+		discovered := scanDirectoryForCompose(dir, 2)
+		for _, disc := range discovered {
+			stack, exists := stacksMap[disc.Name]
+			if !exists {
+				stacksMap[disc.Name] = &ComposeStack{
+					Name:       disc.Name,
+					WorkingDir: disc.WorkingDir,
+					ConfigFile: disc.ConfigFile,
+					Containers: disc.Containers,
+					Total:      0,
+					Running:    0,
+				}
+			} else {
+				if stack.WorkingDir == "" && disc.WorkingDir != "" {
+					stack.WorkingDir = disc.WorkingDir
+				}
+				if stack.ConfigFile == "" && disc.ConfigFile != "" {
+					stack.ConfigFile = disc.ConfigFile
+				}
+				if len(stack.Containers) == 0 && len(disc.Containers) > 0 {
+					stack.Containers = disc.Containers
 				}
 			}
 		}
@@ -251,6 +341,135 @@ func (m *DockerManager) GetOverview() (*DockerOverview, error) {
 		RunningCount: running,
 		StoppedCount: stopped,
 	}, nil
+}
+
+func parseComposeProjectName(filePath string) string {
+	data, err := os.ReadFile(filePath)
+	if err != nil {
+		return ""
+	}
+	re := regexp.MustCompile(`(?m)^name:\s*["']?([a-zA-Z0-9_\-]+)["']?`)
+	m := re.FindStringSubmatch(string(data))
+	if len(m) >= 2 {
+		return m[1]
+	}
+	return ""
+}
+
+func parseComposeHostPorts(filePath string) []PortMapping {
+	if filePath == "" {
+		return nil
+	}
+	data, err := os.ReadFile(filePath)
+	if err != nil {
+		return nil
+	}
+
+	var res []PortMapping
+	seen := make(map[uint16]bool)
+
+	re := regexp.MustCompile(`(?m)^\s*-\s*["']?(?:[0-9a-zA-Z\.\-]+:)?([0-9]{2,5}):[0-9]{1,5}(?:/(tcp|udp))?["']?`)
+	matches := re.FindAllStringSubmatch(string(data), -1)
+	for _, m := range matches {
+		if len(m) >= 2 {
+			p, err := strconv.Atoi(m[1])
+			if err == nil && p > 0 && p <= 65535 {
+				portU16 := uint16(p)
+				if !seen[portU16] {
+					seen[portU16] = true
+					proto := "tcp"
+					if len(m) >= 3 && m[2] != "" {
+						proto = m[2]
+					}
+					res = append(res, PortMapping{
+						PublicPort: portU16,
+						Type:       proto,
+					})
+				}
+			}
+		}
+	}
+	return res
+}
+
+func scanDirectoryForCompose(baseDir string, maxDepth int) []ComposeStack {
+	var found []ComposeStack
+	if baseDir == "" {
+		return found
+	}
+
+	fi, err := os.Stat(baseDir)
+	if err != nil || !fi.IsDir() {
+		return found
+	}
+
+	validComposeNames := map[string]bool{
+		"docker-compose.yml":         true,
+		"docker-compose.yaml":        true,
+		"compose.yml":                true,
+		"compose.yaml":               true,
+		"docker-compose.custom.yml":  true,
+		"docker-compose.custom.yaml": true,
+	}
+
+	_ = filepath.WalkDir(baseDir, func(path string, d os.DirEntry, err error) error {
+		if err != nil {
+			return nil
+		}
+
+		rel, err := filepath.Rel(baseDir, path)
+		if err != nil {
+			return nil
+		}
+		depth := strings.Count(rel, string(filepath.Separator))
+		if depth > maxDepth {
+			if d.IsDir() {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+
+		if d.IsDir() {
+			baseName := d.Name()
+			if strings.HasPrefix(baseName, ".") || baseName == "node_modules" || baseName == "vendor" || baseName == "dist" {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+
+		fileName := strings.ToLower(d.Name())
+		if validComposeNames[fileName] {
+			dirPath := filepath.Dir(path)
+			projName := filepath.Base(dirPath)
+
+			customName := parseComposeProjectName(path)
+			if customName != "" {
+				projName = customName
+			}
+
+			ports := parseComposeHostPorts(path)
+			var containers []ContainerInfo
+			if len(ports) > 0 {
+				containers = append(containers, ContainerInfo{
+					DisplayName: projName,
+					Status:      "未启动",
+					Ports:       ports,
+				})
+			}
+
+			found = append(found, ComposeStack{
+				Name:       projName,
+				WorkingDir: dirPath,
+				ConfigFile: path,
+				Containers: containers,
+				Total:      0,
+				Running:    0,
+			})
+		}
+		return nil
+	})
+
+	return found
 }
 
 func (m *DockerManager) StartContainer(id string) error {
