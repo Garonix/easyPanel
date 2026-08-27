@@ -264,6 +264,16 @@ func handleStackAction(c *gin.Context) {
 		return
 	}
 
+	if req.Action == "down" || req.Action == "clear" {
+		output, err := docker.DefaultManager.DownStack(targetStack.WorkingDir, targetStack.ConfigFile, targetStack.Name)
+		if err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": fmt.Sprintf("清除失败: %v", err), "output": output})
+			return
+		}
+		c.JSON(http.StatusOK, gin.H{"message": fmt.Sprintf("Compose 栈 %s 清除完成", req.Name), "output": output})
+		return
+	}
+
 	var errors []string
 	for _, cntr := range targetStack.Containers {
 		var actionErr error

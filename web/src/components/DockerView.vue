@@ -1,5 +1,5 @@
 <script setup>
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, onMounted, onUnmounted } from 'vue'
 import { 
   Boxes, 
   Box, 
@@ -16,6 +16,9 @@ import {
   Sparkles,
   FileText,
   ArrowUpCircle,
+  MoreVertical,
+  Trash2,
+  X,
   Terminal as TerminalIcon
 } from 'lucide-vue-next'
 import { fetchDockerOverview, containerAction, stackAction } from '../api/client'
@@ -28,6 +31,13 @@ const loading = ref(false)
 const collapsedStacks = ref({})
 const actionLoading = ref({}) // key: id -> true
 const showPortFinder = ref(false)
+const activeMenuStack = ref(null)
+
+const clearModal = ref({
+  visible: false,
+  stack: null,
+  loading: false
+})
 
 async function loadDocker() {
   loading.value = true
@@ -48,6 +58,20 @@ function isCollapsed(stackName) {
 
 function toggleCollapse(stackName) {
   collapsedStacks.value[stackName] = !isCollapsed(stackName)
+}
+
+function toggleMenu(stackName) {
+  activeMenuStack.value = activeMenuStack.value === stackName ? null : stackName
+}
+
+function closeMenu() {
+  activeMenuStack.value = null
+}
+
+function handleDocumentClick(e) {
+  if (!e.target.closest('.stack-menu-container')) {
+    closeMenu()
+  }
 }
 
 function getStackPorts(stack) {
@@ -94,13 +118,19 @@ async function handleContainerAction(container, action) {
   }
 }
 
+async function executeStackMenuAction(stackName, action) {
+  closeMenu()
+  await handleStackAction(stackName, action)
+}
+
 async function handleStackAction(stackName, action) {
   actionLoading.value[stackName] = true
   const actionNames = {
     start: '启动',
     stop: '停止',
     restart: '重启',
-    upgrade: '升级'
+    upgrade: '升级',
+    down: '清除'
   }
   try {
     await stackAction(stackName, action)
@@ -116,12 +146,49 @@ async function handleStackAction(stackName, action) {
   }
 }
 
+function promptClearStack(stack) {
+  closeMenu()
+  clearModal.value = {
+    visible: true,
+    stack: stack,
+    loading: false
+  }
+}
+
+async function confirmClearStack() {
+  const stack = clearModal.value.stack
+  if (!stack) return
+
+  clearModal.value.loading = true
+  try {
+    await stackAction(stack.name, 'down')
+    emit('notify', {
+      message: `Compose 栈 ${stack.name} 清除成功 (compose down)`,
+      type: 'success'
+    })
+    clearModal.value.visible = false
+    setTimeout(loadDocker, 500)
+  } catch (err) {
+    emit('notify', {
+      message: `清除失败: ${err.message}`,
+      type: 'error'
+    })
+  } finally {
+    clearModal.value.loading = false
+  }
+}
+
 function isRunning(state) {
   return state === 'running'
 }
 
 onMounted(() => {
   loadDocker()
+  document.addEventListener('click', handleDocumentClick)
+})
+
+onUnmounted(() => {
+  document.removeEventListener('click', handleDocumentClick)
 })
 </script>
 
@@ -235,7 +302,6 @@ onMounted(() => {
                 v-for="pt in getStackPorts(stack)" 
                 :key="pt"
                 class="px-2 py-0.5 rounded bg-blue-500/10 dark:bg-blue-500/15 text-blue-600 dark:text-blue-400 border border-blue-500/25 font-mono text-[11px] font-bold whitespace-nowrap"
-                title="占用宿主机端口"
               >
                 {{ pt }}
               </span>
@@ -245,44 +311,62 @@ onMounted(() => {
             </span>
           </div>
 
-          <!-- Column 3: Stack Batch Actions (Right-aligned) -->
-          <div class="flex items-center gap-1.5 font-sans justify-end flex-shrink-0">
+          <!-- Column 3: Stack Actions (3-dots Dropdown Menu) -->
+          <div class="relative stack-menu-container flex items-center justify-end flex-shrink-0">
             <button
-              @click.stop="handleStackAction(stack.name, 'start')"
+              @click.stop="toggleMenu(stack.name)"
               :disabled="actionLoading[stack.name]"
-              class="flex items-center gap-1 px-2.5 py-1 rounded text-xs font-medium bg-white hover:bg-emerald-50 text-neutral-700 hover:text-emerald-700 dark:bg-neutral-800 dark:hover:bg-emerald-950 dark:text-neutral-300 dark:hover:text-emerald-300 border border-neutral-200 dark:border-neutral-700 transition-colors btn-interaction"
-              title="全部启动"
+              class="p-1.5 rounded-lg text-neutral-500 hover:text-neutral-900 dark:hover:text-white hover:bg-neutral-200/70 dark:hover:bg-neutral-800 transition-colors btn-interaction disabled:opacity-50"
+              title="操作菜单"
             >
-              <Play class="w-3 h-3 text-emerald-500" />
-              <span>启动</span>
+              <RefreshCw v-if="actionLoading[stack.name]" class="w-4 h-4 animate-spin text-neutral-600 dark:text-neutral-400" />
+              <MoreVertical v-else class="w-4 h-4" />
             </button>
-            <button
-              @click.stop="handleStackAction(stack.name, 'stop')"
-              :disabled="actionLoading[stack.name]"
-              class="flex items-center gap-1 px-2.5 py-1 rounded text-xs font-medium bg-white hover:bg-rose-50 text-neutral-700 hover:text-rose-700 dark:bg-neutral-800 dark:hover:bg-rose-950 dark:text-neutral-300 dark:hover:text-rose-300 border border-neutral-200 dark:border-neutral-700 transition-colors btn-interaction"
-              title="全部停止"
+
+            <!-- Dropdown Popover Menu -->
+            <div 
+              v-if="activeMenuStack === stack.name"
+              class="absolute right-0 top-full mt-1 z-40 w-44 py-1.5 rounded-xl bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 shadow-xl text-xs animate-in fade-in zoom-in-95 duration-100 font-sans"
             >
-              <Square class="w-3 h-3 text-rose-500" />
-              <span>停止</span>
-            </button>
-            <button
-              @click.stop="handleStackAction(stack.name, 'restart')"
-              :disabled="actionLoading[stack.name]"
-              class="flex items-center gap-1 px-2.5 py-1 rounded text-xs font-medium bg-white hover:bg-blue-50 text-neutral-700 hover:text-blue-700 dark:bg-neutral-800 dark:hover:bg-blue-950 dark:text-neutral-300 dark:hover:text-blue-300 border border-neutral-200 dark:border-neutral-700 transition-colors btn-interaction"
-              title="全部重启"
-            >
-              <RotateCcw class="w-3 h-3 text-blue-500" />
-              <span>重启</span>
-            </button>
-            <button
-              @click.stop="handleStackAction(stack.name, 'upgrade')"
-              :disabled="actionLoading[stack.name]"
-              class="flex items-center gap-1 px-2.5 py-1 rounded text-xs font-medium bg-white hover:bg-purple-50 text-neutral-700 hover:text-purple-700 dark:bg-neutral-800 dark:hover:bg-purple-950 dark:text-neutral-300 dark:hover:text-purple-300 border border-neutral-200 dark:border-neutral-700 transition-colors btn-interaction disabled:opacity-60"
-              title="拉取最新镜像并重新部署 (docker compose pull && compose up -d)"
-            >
-              <ArrowUpCircle class="w-3 h-3 text-purple-500" :class="{ 'animate-spin': actionLoading[stack.name] }" />
-              <span>升级</span>
-            </button>
+              <button
+                @click.stop="executeStackMenuAction(stack.name, 'start')"
+                class="w-full flex items-center gap-2 px-3 py-2 text-left text-neutral-700 dark:text-neutral-300 hover:bg-neutral-100 dark:hover:bg-neutral-800/80 transition-colors"
+              >
+                <Play class="w-3.5 h-3.5 text-emerald-500 flex-shrink-0" />
+                <span>全部启动</span>
+              </button>
+              <button
+                @click.stop="executeStackMenuAction(stack.name, 'stop')"
+                class="w-full flex items-center gap-2 px-3 py-2 text-left text-neutral-700 dark:text-neutral-300 hover:bg-neutral-100 dark:hover:bg-neutral-800/80 transition-colors"
+              >
+                <Square class="w-3.5 h-3.5 text-rose-500 flex-shrink-0" />
+                <span>全部停止</span>
+              </button>
+              <button
+                @click.stop="executeStackMenuAction(stack.name, 'restart')"
+                class="w-full flex items-center gap-2 px-3 py-2 text-left text-neutral-700 dark:text-neutral-300 hover:bg-neutral-100 dark:hover:bg-neutral-800/80 transition-colors"
+              >
+                <RotateCcw class="w-3.5 h-3.5 text-blue-500 flex-shrink-0" />
+                <span>全部重启</span>
+              </button>
+              <button
+                @click.stop="executeStackMenuAction(stack.name, 'upgrade')"
+                class="w-full flex items-center gap-2 px-3 py-2 text-left text-neutral-700 dark:text-neutral-300 hover:bg-neutral-100 dark:hover:bg-neutral-800/80 transition-colors"
+              >
+                <ArrowUpCircle class="w-3.5 h-3.5 text-purple-500 flex-shrink-0" />
+                <span>升级 (Pull & Up)</span>
+              </button>
+              
+              <div class="border-t border-neutral-100 dark:border-neutral-800 my-1"></div>
+
+              <button
+                @click.stop="promptClearStack(stack)"
+                class="w-full flex items-center gap-2 px-3 py-2 text-left text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-colors font-medium"
+              >
+                <Trash2 class="w-3.5 h-3.5 text-rose-500 flex-shrink-0" />
+                <span>清除项目栈</span>
+              </button>
+            </div>
           </div>
         </div>
 
@@ -340,7 +424,6 @@ onMounted(() => {
                       v-for="pt in getHostPorts(c)" 
                       :key="pt"
                       class="px-1.5 py-0.5 rounded bg-blue-500/10 dark:bg-blue-500/15 text-blue-600 dark:text-blue-400 border border-blue-500/25 font-mono text-[10px] font-bold"
-                      title="占用宿主机端口"
                     >
                       {{ pt }}
                     </span>
@@ -463,7 +546,6 @@ onMounted(() => {
                       v-for="pt in getHostPorts(c)" 
                       :key="pt"
                       class="px-1.5 py-0.5 rounded bg-blue-500/10 dark:bg-blue-500/15 text-blue-600 dark:text-blue-400 border border-blue-500/25 font-mono text-[10px] font-bold"
-                      title="占用宿主机端口"
                     >
                       {{ pt }}
                     </span>
@@ -535,6 +617,69 @@ onMounted(() => {
       <h3 class="text-sm font-semibold text-neutral-700 dark:text-neutral-300">未发现任何 Docker 容器</h3>
       <p class="text-xs text-neutral-500 mt-1">当前 Docker 环境中没有运行或停止的容器。</p>
     </div>
+
+    <!-- Custom Confirmation Modal for Clearing Stack -->
+    <Teleport to="body">
+      <div 
+        v-if="clearModal.visible"
+        class="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4"
+        @click.self="!clearModal.loading && (clearModal.visible = false)"
+      >
+        <div class="bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 rounded-2xl shadow-2xl max-w-md w-full p-6 space-y-4 animate-in fade-in zoom-in-95 duration-150">
+          
+          <div class="flex items-start gap-3">
+            <div class="p-2.5 rounded-xl bg-rose-500/10 text-rose-600 dark:text-rose-400 flex-shrink-0">
+              <Trash2 class="w-5 h-5" />
+            </div>
+            <div class="min-w-0 flex-1">
+              <h3 class="text-base font-bold text-neutral-900 dark:text-white">
+                确认清除 Docker 栈？
+              </h3>
+              <p class="text-xs text-neutral-500 dark:text-neutral-400 mt-1">
+                将对项目栈 <strong class="font-mono text-neutral-900 dark:text-white">{{ clearModal.stack?.name }}</strong> 执行清除程序（<code class="font-mono bg-neutral-100 dark:bg-neutral-800 px-1 py-0.5 rounded text-[11px]">docker compose down</code>）。
+              </p>
+            </div>
+          </div>
+
+          <div class="p-3.5 rounded-xl bg-neutral-50 dark:bg-neutral-950/70 border border-neutral-200/60 dark:border-neutral-800/80 text-xs space-y-2 font-sans">
+            <div v-if="clearModal.stack?.workingDir" class="flex items-center justify-between text-neutral-500 font-mono text-[11px] truncate">
+              <span>工作目录:</span>
+              <span class="text-neutral-800 dark:text-neutral-200 truncate max-w-[230px]" :title="clearModal.stack.workingDir">
+                {{ clearModal.stack.workingDir }}
+              </span>
+            </div>
+            <div class="flex items-center justify-between text-neutral-500">
+              <span>关联容器:</span>
+              <span class="font-mono font-medium text-neutral-800 dark:text-neutral-200">{{ clearModal.stack?.total }} 个容器</span>
+            </div>
+            <div class="pt-2 text-[11px] text-amber-600 dark:text-amber-400 border-t border-neutral-200/50 dark:border-neutral-800/50">
+              * 此操作将停止并移除所有关联容器与网络，但<strong>不会</strong>删除宿主机上的代码和数据文件。
+            </div>
+          </div>
+
+          <!-- Action Buttons -->
+          <div class="flex items-center justify-end gap-2 pt-2 font-sans">
+            <button
+              @click="clearModal.visible = false"
+              :disabled="clearModal.loading"
+              class="px-4 py-2 rounded-xl text-xs font-medium bg-neutral-100 hover:bg-neutral-200 dark:bg-neutral-800 dark:hover:bg-neutral-700 text-neutral-700 dark:text-neutral-300 transition-colors btn-interaction disabled:opacity-50"
+            >
+              取消
+            </button>
+            <button
+              @click="confirmClearStack"
+              :disabled="clearModal.loading"
+              class="flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-medium bg-rose-600 hover:bg-rose-700 text-white shadow-sm shadow-rose-600/30 transition-all btn-interaction disabled:opacity-50"
+            >
+              <RefreshCw v-if="clearModal.loading" class="w-3.5 h-3.5 animate-spin" />
+              <Trash2 v-else class="w-3.5 h-3.5" />
+              <span>{{ clearModal.loading ? '正在执行清除...' : '确认清除' }}</span>
+            </button>
+          </div>
+
+        </div>
+      </div>
+    </Teleport>
 
   </div>
 </template>

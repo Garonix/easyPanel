@@ -292,3 +292,39 @@ func (m *DockerManager) UpgradeStack(workingDir, configFile, projectName string)
 	return fmt.Sprintf("Pull:\n%s\nUp:\n%s", string(outPull), string(outUp)), nil
 }
 
+func (m *DockerManager) DownStack(workingDir, configFile, projectName string) (string, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+	defer cancel()
+
+	var baseArgs []string
+	if configFile != "" {
+		baseArgs = append(baseArgs, "-f", configFile)
+	}
+	if projectName != "" {
+		baseArgs = append(baseArgs, "-p", projectName)
+	}
+
+	downCmdArgs := append(append([]string{"compose"}, baseArgs...), "down")
+	cmdDown := exec.CommandContext(ctx, "docker", downCmdArgs...)
+	if workingDir != "" {
+		cmdDown.Dir = workingDir
+	}
+	outDown, errDown := cmdDown.CombinedOutput()
+	if errDown != nil {
+		// Fallback to docker-compose
+		downCmdArgsOld := append(baseArgs, "down")
+		cmdDownOld := exec.CommandContext(ctx, "docker-compose", downCmdArgsOld...)
+		if workingDir != "" {
+			cmdDownOld.Dir = workingDir
+		}
+		outDownOld, errDownOld := cmdDownOld.CombinedOutput()
+		if errDownOld != nil {
+			return string(outDown), fmt.Errorf("执行 docker compose down 失败: %v (输出: %s)", errDown, string(outDown))
+		}
+		outDown = outDownOld
+	}
+
+	return string(outDown), nil
+}
+
+
