@@ -18,7 +18,7 @@ import { getTerminalWsUrl } from '../api/client'
 const props = defineProps({
   isOpen: {
     type: Boolean,
-    default: false
+    default: true
   }
 })
 
@@ -26,7 +26,7 @@ const emit = defineEmits(['update:isOpen', 'notify'])
 
 const terminalContainerRef = ref(null)
 const isConnected = ref(false)
-const widthMode = ref('normal') // 'normal' (420px) | 'wide' (640px) | 'fullscreen'
+const widthMode = ref('normal') // 'normal' (440px) | 'wide' (640px) | 'fullscreen'
 
 let term = null
 let fitAddon = null
@@ -77,6 +77,13 @@ function initTerminal() {
   nextTick(() => {
     fitAddon.fit()
     connectWebSocket()
+    // Trigger another fit after slide-in transition finishes
+    setTimeout(() => {
+      if (fitAddon) {
+        fitAddon.fit()
+        sendResize()
+      }
+    }, 320)
   })
 
   term.onData((data) => {
@@ -151,10 +158,12 @@ function toggleWidth() {
     widthMode.value = 'normal'
   }
   nextTick(() => {
-    if (fitAddon) {
-      fitAddon.fit()
-      sendResize()
-    }
+    setTimeout(() => {
+      if (fitAddon) {
+        fitAddon.fit()
+        sendResize()
+      }
+    }, 200)
   })
 }
 
@@ -163,30 +172,14 @@ function handleClose() {
 }
 
 function handleResizeEvent() {
-  if (props.isOpen && fitAddon) {
+  if (fitAddon) {
     fitAddon.fit()
     sendResize()
   }
 }
 
-watch(() => props.isOpen, (val) => {
-  if (val) {
-    nextTick(() => {
-      if (!term) {
-        initTerminal()
-      } else {
-        fitAddon.fit()
-        sendResize()
-        term.focus()
-      }
-    })
-  }
-})
-
 onMounted(() => {
-  if (props.isOpen) {
-    initTerminal()
-  }
+  initTerminal()
   window.addEventListener('resize', handleResizeEvent)
 })
 
@@ -199,8 +192,7 @@ onUnmounted(() => {
 
 <template>
   <aside 
-    v-show="isOpen"
-    class="flex-shrink-0 border-r border-neutral-200 dark:border-neutral-800 bg-neutral-950 text-neutral-100 flex flex-col transition-all duration-200 z-30"
+    class="flex-shrink-0 border-r border-neutral-200 dark:border-neutral-800 bg-neutral-950 text-neutral-100 flex flex-col transition-all duration-300 ease-in-out z-30 shadow-xl"
     :class="{
       'w-[440px]': widthMode === 'normal',
       'w-[640px]': widthMode === 'wide',

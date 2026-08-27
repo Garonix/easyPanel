@@ -154,30 +154,46 @@ onUnmounted(() => {
       :systemData="systemData"
       :isDarkMode="isDarkMode"
       :isConnected="isConnected"
-      :isTerminalOpen="isTerminalOpen"
       @toggleTheme="toggleTheme"
-      @toggleTerminal="toggleTerminal"
     />
 
     <!-- Body Layout with Left Sidebar Terminal -->
     <div class="flex-1 flex overflow-hidden relative">
       
-      <!-- Left Terminal Sidebar (Collapsible & Side-by-Side) -->
-      <TerminalSidebar 
-        v-model:isOpen="isTerminalOpen"
-        @notify="showNotification"
-      />
-
-      <!-- Floating Dock Button to open Terminal when closed -->
-      <button 
-        v-if="!isTerminalOpen"
-        @click="toggleTerminal"
-        class="fixed left-0 top-1/2 -translate-y-1/2 z-30 flex items-center gap-1 px-1.5 py-2.5 bg-neutral-900/90 hover:bg-neutral-900 text-white dark:bg-neutral-100/90 dark:hover:bg-neutral-100 dark:text-neutral-950 rounded-r-lg shadow-md text-xs font-mono font-bold transition-all hover:pl-2"
-        title="展开左侧终端边栏 · 快捷键: ` 或 ~"
+      <!-- Left Terminal Sidebar (Smooth Slide-In / Out Animation) -->
+      <Transition
+        enter-active-class="transition-all duration-300 ease-out transform"
+        enter-from-class="-translate-x-full opacity-0"
+        enter-to-class="translate-x-0 opacity-100"
+        leave-active-class="transition-all duration-200 ease-in transform"
+        leave-from-class="translate-x-0 opacity-100"
+        leave-to-class="-translate-x-full opacity-0"
       >
-        <TerminalIcon class="w-3.5 h-3.5" />
-        <span class="[writing-mode:vertical-lr] text-[10px] tracking-wider">终端</span>
-      </button>
+        <TerminalSidebar 
+          v-if="isTerminalOpen"
+          v-model:isOpen="isTerminalOpen"
+          @notify="showNotification"
+        />
+      </Transition>
+
+      <!-- Floating Dock Button to open Terminal when closed (Clean Icon without '终端' text) -->
+      <Transition
+        enter-active-class="transition-all duration-200 ease-out transform"
+        enter-from-class="-translate-x-full opacity-0"
+        enter-to-class="translate-x-0 opacity-100"
+        leave-active-class="transition-all duration-150 ease-in transform"
+        leave-from-class="translate-x-0 opacity-100"
+        leave-to-class="-translate-x-full opacity-0"
+      >
+        <button 
+          v-if="!isTerminalOpen"
+          @click="toggleTerminal"
+          class="fixed left-0 top-1/2 -translate-y-1/2 z-30 flex items-center justify-center p-2.5 bg-neutral-900/90 hover:bg-neutral-900 text-white dark:bg-neutral-100/90 dark:hover:bg-neutral-100 dark:text-neutral-950 rounded-r-xl shadow-lg border border-l-0 border-neutral-700/50 dark:border-neutral-300/50 transition-all hover:pl-3.5 group"
+          title="展开网页终端 · 快捷键: ` 或 ~"
+        >
+          <TerminalIcon class="w-4 h-4 text-emerald-400 dark:text-emerald-600 transition-transform group-hover:scale-115" />
+        </button>
+      </Transition>
 
       <!-- Main Content Area -->
       <main class="flex-1 overflow-y-auto px-4 sm:px-6 lg:px-8 py-6">
