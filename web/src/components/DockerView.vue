@@ -764,14 +764,14 @@ onUnmounted(() => {
               <span>关联容器:</span>
               <span class="font-mono font-medium text-neutral-800 dark:text-neutral-200">{{ clearModal.stack?.total }} 个容器</span>
             </div>
-            <div class="pt-2 text-[11px] text-rose-600 dark:text-rose-400 border-t border-neutral-200/50 dark:border-neutral-800/50 space-y-1">
-              <div class="font-semibold flex items-center gap-1">
-                <span>⚠️ 彻底清除包含以下操作：</span>
+            <div class="pt-2 text-[11px] border-t border-neutral-200/50 dark:border-neutral-800/50 space-y-1.5">
+              <div class="font-semibold text-rose-600 dark:text-rose-400 flex items-center gap-1">
+                <span>⚠️ 清除操作说明：</span>
               </div>
-              <ul class="list-disc list-inside space-y-0.5 text-neutral-600 dark:text-neutral-400">
-                <li>执行 <code class="font-mono bg-neutral-200/60 dark:bg-neutral-800 px-1 py-0.5 rounded text-[10px]">docker compose down -v</code> 停止并移除容器和网络</li>
-                <li>移除项目关联建立的<strong>全部虚拟卷 (Volumes)</strong></li>
-                <li>彻底<strong>删除宿主机上的栈工作目录及全部文件</strong></li>
+              <ul class="list-disc list-inside space-y-1 text-neutral-600 dark:text-neutral-400">
+                <li>执行 <code class="font-mono bg-neutral-200/60 dark:bg-neutral-800 px-1 py-0.5 rounded text-[10px]">docker compose down -v</code> 停止并移除关联容器与网络</li>
+                <li><strong>只清理 Docker 虚拟卷 (Named Volumes)</strong>，外部<strong>挂载卷 (Bind Mounts) 绝对不受影响</strong></li>
+                <li>删除当前栈自身的项目工作目录文件</li>
               </ul>
             </div>
           </div>
