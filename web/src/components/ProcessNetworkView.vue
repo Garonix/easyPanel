@@ -516,18 +516,8 @@ onMounted(() => {
                 </div>
               </th>
 
-              <!-- PID Header -->
-              <th @click="togglePortSort('pid', 'asc')" class="py-3 px-4 cursor-pointer hover:text-neutral-900 dark:hover:text-white transition-colors group w-24">
-                <div class="flex items-center gap-1">
-                  <span>PID</span>
-                  <ArrowUp v-if="portSortKey === 'pid' && portSortOrder === 'asc'" class="w-3 h-3 text-emerald-500" />
-                  <ArrowDown v-else-if="portSortKey === 'pid' && portSortOrder === 'desc'" class="w-3 h-3 text-emerald-500" />
-                  <ArrowUpDown v-else class="w-3 h-3 opacity-20 group-hover:opacity-60" />
-                </div>
-              </th>
-
-              <!-- Memory Header -->
-              <th @click="togglePortSort('memoryMb', 'desc')" class="py-3 px-4 cursor-pointer hover:text-neutral-900 dark:hover:text-white transition-colors group w-36">
+              <!-- Resource Usage Header -->
+              <th @click="togglePortSort('memoryMb', 'desc')" class="py-3 px-4 cursor-pointer hover:text-neutral-900 dark:hover:text-white transition-colors group w-44">
                 <div class="flex items-center gap-1">
                   <span>资源占用</span>
                   <ArrowUp v-if="portSortKey === 'memoryMb' && portSortOrder === 'asc'" class="w-3 h-3 text-emerald-500" />
@@ -583,13 +573,6 @@ onMounted(() => {
                       {{ item.count }} 端口
                     </span>
                   </div>
-                </td>
-
-                <!-- PID -->
-                <td class="py-3 px-4 whitespace-nowrap">
-                  <span class="text-neutral-700 dark:text-neutral-300 font-bold">
-                    {{ item.pids.length > 0 ? item.pids.join(', ') : '-' }}
-                  </span>
                 </td>
 
                 <!-- Resources -->
@@ -659,21 +642,9 @@ onMounted(() => {
                       class="cursor-pointer group/proc inline-block"
                     >
                       <div class="text-[11px] text-neutral-700 dark:text-neutral-300 group-hover/proc:text-emerald-500 flex items-center gap-1">
-                        <span class="truncate max-w-[200px]">{{ sub.cmdline || sub.processName }}</span>
+                        <span class="truncate max-w-[240px]">{{ sub.cmdline || sub.processName }}</span>
                       </div>
                     </div>
-                  </td>
-
-                  <!-- Sub PID -->
-                  <td class="py-2.5 px-4 whitespace-nowrap">
-                    <button
-                      v-if="sub.pid > 0"
-                      @click="openInspect(sub.pid)"
-                      class="text-neutral-700 dark:text-neutral-300 font-bold hover:text-emerald-500 hover:underline text-[11px]"
-                    >
-                      {{ sub.pid }}
-                    </button>
-                    <span v-else class="text-neutral-400">-</span>
                   </td>
 
                   <!-- Sub Memory -->
@@ -734,26 +705,14 @@ onMounted(() => {
                     class="cursor-pointer group/proc inline-block"
                   >
                     <div class="font-semibold text-neutral-900 dark:text-white group-hover/proc:text-emerald-500 dark:group-hover/proc:text-emerald-400 flex items-center gap-1.5 transition-colors">
-                      <span class="truncate max-w-[200px]" :title="item.cmdline">{{ item.processName || '未知服务' }}</span>
+                      <span class="truncate max-w-[220px]" :title="item.cmdline">{{ item.processName || '未知服务' }}</span>
                       <ExternalLink class="w-3 h-3 opacity-0 group-hover/proc:opacity-100 transition-opacity" />
                     </div>
-                    <div v-if="item.cmdline" class="text-[10px] text-neutral-400 font-mono truncate max-w-[260px]">
+                    <div v-if="item.cmdline" class="text-[10px] text-neutral-400 font-mono truncate max-w-sm">
                       {{ item.cmdline }}
                     </div>
                   </div>
                   <span v-else class="text-neutral-400 italic">内核系统限制</span>
-                </td>
-
-                <!-- PID -->
-                <td class="py-3 px-4 whitespace-nowrap">
-                  <button
-                    v-if="item.pid > 0"
-                    @click="openInspect(item.pid)"
-                    class="text-neutral-700 dark:text-neutral-300 font-bold hover:text-emerald-500 dark:hover:text-emerald-400 hover:underline transition-colors"
-                  >
-                    {{ item.pid }}
-                  </button>
-                  <span v-else class="text-neutral-400">-</span>
                 </td>
 
                 <!-- Resources -->
@@ -791,7 +750,7 @@ onMounted(() => {
             </template>
 
             <tr v-if="processedPorts.length === 0">
-              <td colspan="7" class="py-12 text-center text-neutral-400">
+              <td colspan="6" class="py-12 text-center text-neutral-400">
                 <div class="flex flex-col items-center justify-center gap-2">
                   <Network class="w-8 h-8 text-neutral-300 dark:text-neutral-700" />
                   <p>{{ searchQuery ? '未搜索到匹配的端口' : '暂无监听中的端口数据' }}</p>
