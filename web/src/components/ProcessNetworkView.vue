@@ -588,15 +588,15 @@ onMounted(() => {
                   <div v-if="item.pids.length > 0" class="flex items-center justify-end gap-1.5">
                     <button
                       @click="handleKillGroupPids(item.pids, item.processName, false)"
-                      class="px-2 py-1 rounded text-[11px] font-medium bg-indigo-100 hover:bg-rose-100 text-indigo-700 hover:text-rose-700 dark:bg-indigo-900/40 dark:hover:bg-rose-950 dark:text-indigo-300 dark:hover:text-rose-300 transition-colors btn-interaction"
+                      class="px-2 py-1 rounded text-[11px] font-medium bg-neutral-100 hover:bg-rose-100 text-neutral-700 hover:text-rose-700 dark:bg-neutral-800 dark:hover:bg-rose-950 dark:text-neutral-300 dark:hover:text-rose-300 transition-colors btn-interaction"
                     >
-                      全部终止
+                      终止
                     </button>
                     <button
                       @click="handleKillGroupPids(item.pids, item.processName, true)"
                       class="px-2 py-1 rounded text-[11px] font-medium bg-rose-500/10 hover:bg-rose-500 text-rose-600 hover:text-white dark:bg-rose-500/20 dark:hover:bg-rose-600 dark:text-rose-400 dark:hover:text-white transition-colors btn-interaction"
                     >
-                      全部强杀
+                      强杀
                     </button>
                   </div>
                 </td>
@@ -869,17 +869,9 @@ onMounted(() => {
 
                 <!-- Ports -->
                 <td class="py-3 px-4 whitespace-nowrap">
-                  <div v-if="item.ports && item.ports.length > 0" class="flex items-center gap-1 flex-wrap">
-                    <button
-                      v-for="pt in item.ports"
-                      :key="pt"
-                      @click="jumpToPort(pt)"
-                      class="px-1.5 py-0.5 rounded bg-blue-500/10 hover:bg-blue-500/20 text-blue-600 dark:text-blue-400 border border-blue-500/30 text-[10px] font-bold"
-                      title="点击在端口管理中定位"
-                    >
-                      :{{ pt }}
-                    </button>
-                  </div>
+                  <span v-if="item.ports && item.ports.length > 0" class="font-bold text-indigo-600 dark:text-indigo-400 text-xs">
+                    {{ item.ports.length }} 端口
+                  </span>
                   <span v-else class="text-neutral-400">-</span>
                 </td>
 
@@ -888,15 +880,15 @@ onMounted(() => {
                   <div class="flex items-center justify-end gap-1.5">
                     <button
                       @click="handleKillGroupPids(item.pids, item.name, false)"
-                      class="px-2 py-1 rounded text-[11px] font-medium bg-indigo-100 hover:bg-rose-100 text-indigo-700 hover:text-rose-700 dark:bg-indigo-900/40 dark:hover:bg-rose-950 dark:text-indigo-300 dark:hover:text-rose-300 transition-colors btn-interaction"
+                      class="px-2 py-1 rounded text-[11px] font-medium bg-neutral-100 hover:bg-rose-100 text-neutral-700 hover:text-rose-700 dark:bg-neutral-800 dark:hover:bg-rose-950 dark:text-neutral-300 dark:hover:text-rose-300 transition-colors btn-interaction"
                     >
-                      全部终止
+                      终止
                     </button>
                     <button
                       @click="handleKillGroupPids(item.pids, item.name, true)"
                       class="px-2 py-1 rounded text-[11px] font-medium bg-rose-500/10 hover:bg-rose-500 text-rose-600 hover:text-white dark:bg-rose-500/20 dark:hover:bg-rose-600 dark:text-rose-400 dark:hover:text-white transition-colors btn-interaction"
                     >
-                      全部强杀
+                      强杀
                     </button>
                   </div>
                 </td>

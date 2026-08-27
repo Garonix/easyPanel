@@ -8,7 +8,7 @@ import {
   Boxes, 
   Sun, 
   Moon, 
-  Radio,
+  Radio, 
   Server,
   Terminal
 } from 'lucide-vue-next'
@@ -29,16 +29,19 @@ const props = defineProps({
   isConnected: {
     type: Boolean,
     default: true
+  },
+  isTerminalOpen: {
+    type: Boolean,
+    default: false
   }
 })
 
-const emit = defineEmits(['update:currentTab', 'toggleTheme'])
+const emit = defineEmits(['update:currentTab', 'toggleTheme', 'toggleTerminal'])
 
 const tabs = [
   { id: 'dashboard', label: '硬件概览', icon: Activity },
   { id: 'process-network', label: '进程与端口', icon: ListTree },
   { id: 'docker', label: 'Docker 栈', icon: Boxes },
-  { id: 'terminal', label: '网页终端', icon: Terminal },
 ]
 
 const hostDisplay = computed(() => {
@@ -89,8 +92,26 @@ const hostDisplay = computed(() => {
         </nav>
       </div>
 
-      <!-- Right actions: Host pill & Theme toggle -->
-      <div class="flex items-center gap-3">
+      <!-- Right actions: Terminal Toggle, Host pill & Theme toggle -->
+      <div class="flex items-center gap-2.5">
+        
+        <!-- Terminal Sidebar Toggle Button -->
+        <button
+          @click="emit('toggleTerminal')"
+          class="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border transition-all duration-150 btn-interaction"
+          :class="isTerminalOpen 
+            ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/30 font-semibold' 
+            : 'bg-neutral-100 dark:bg-neutral-900 text-neutral-600 dark:text-neutral-300 border-neutral-200/60 dark:border-neutral-800/60 hover:text-neutral-900 dark:hover:text-white'"
+          title="展开/收起左侧边栏网页终端"
+        >
+          <Terminal class="w-3.5 h-3.5" />
+          <span>终端</span>
+          <span 
+            class="w-1.5 h-1.5 rounded-full"
+            :class="isTerminalOpen ? 'bg-emerald-500 animate-pulse' : 'bg-neutral-400'"
+          ></span>
+        </button>
+
         <!-- Host pill -->
         <div class="hidden lg:flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-mono bg-neutral-100 dark:bg-neutral-900/90 text-neutral-600 dark:text-neutral-400 border border-neutral-200 dark:border-neutral-800">
           <Radio class="w-3 h-3 text-emerald-500" />
