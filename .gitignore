@@ -1,0 +1,15 @@
+# Binaries & Logs
+finalpanel
+finalpanel.log
+*.log
+
+# Frontend build & dependencies
+web/node_modules/
+web/dist/
+.vite/
+
+# IDE & OS
+.vscode/
+.idea/
+.DS_Store
+*.swp

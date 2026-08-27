@@ -1,0 +1,291 @@
+package api
+
+import (
+	"bufio"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"strconv"
+	"time"
+
+	"finalpanel/internal/collector"
+	"finalpanel/internal/docker"
+
+	"github.com/gin-gonic/gin"
+)
+
+func SetupRouter(r *gin.Engine) {
+	api := r.Group("/api")
+	{
+		// System
+		api.GET("/system/overview", handleSystemOverview)
+		api.GET("/system/stream", handleSystemStream)
+
+		// Ports
+		api.GET("/ports", handleGetPorts)
+
+		// Process
+		api.GET("/processes", handleGetProcesses)
+		api.POST("/process/kill", handleKillProcess)
+
+		// Docker
+		api.GET("/docker/overview", handleDockerOverview)
+		api.POST("/docker/container/action", handleContainerAction)
+		api.POST("/docker/stack/action", handleStackAction)
+		api.GET("/docker/container/logs", handleContainerLogs)
+	}
+}
+
+func handleSystemOverview(c *gin.Context) {
+	overview, err := collector.GetSystemOverview()
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, overview)
+}
+
+// SSE stream for real-time hardware metrics
+func handleSystemStream(c *gin.Context) {
+	c.Header("Content-Type", "text/event-stream")
+	c.Header("Cache-Control", "no-cache")
+	c.Header("Connection", "keep-alive")
+	c.Header("Transfer-Encoding", "chunked")
+
+	c.Writer.Flush()
+
+	ticker := time.NewTicker(1500 * time.Millisecond)
+	defer ticker.Stop()
+
+	// Send initial immediate tick
+	if overview, err := collector.GetSystemOverview(); err == nil {
+		data, _ := json.Marshal(overview)
+		fmt.Fprintf(c.Writer, "data: %s\n\n", data)
+		c.Writer.Flush()
+	}
+
+	for {
+		select {
+		case <-c.Request.Context().Done():
+			return
+		case <-ticker.C:
+			overview, err := collector.GetSystemOverview()
+			if err != nil {
+				continue
+			}
+			data, err := json.Marshal(overview)
+			if err != nil {
+				continue
+			}
+			_, writeErr := fmt.Fprintf(c.Writer, "data: %s\n\n", data)
+			if writeErr != nil {
+				return
+			}
+			c.Writer.Flush()
+		}
+	}
+}
+
+func handleGetPorts(c *gin.Context) {
+	ports, err := collector.GetListeningPorts()
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"ports": ports, "total": len(ports)})
+}
+
+func handleGetProcesses(c *gin.Context) {
+	sortBy := c.DefaultQuery("sort", "mem")
+	limitStr := c.DefaultQuery("limit", "50")
+	limit, _ := strconv.Atoi(limitStr)
+	if limit <= 0 {
+		limit = 50
+	}
+
+	list, err := collector.GetProcessList(sortBy, limit)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"processes": list, "total": len(list)})
+}
+
+type KillRequest struct {
+	PID   int32 `json:"pid" binding:"required"`
+	Force bool  `json:"force"`
+}
+
+func handleKillProcess(c *gin.Context) {
+	var req KillRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid PID"})
+		return
+	}
+
+	err := collector.KillProcess(req.PID, req.Force)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": fmt.Sprintf("Failed to kill PID %d: %v", req.PID, err)})
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"message": fmt.Sprintf("PID %d killed successfully", req.PID),
+		"pid":     req.PID,
+		"force":   req.Force,
+	})
+}
+
+func handleDockerOverview(c *gin.Context) {
+	overview, err := docker.DefaultManager.GetOverview()
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, overview)
+}
+
+type ContainerActionRequest struct {
+	ID     string `json:"id" binding:"required"`
+	Action string `json:"action" binding:"required"` // start, stop, restart
+}
+
+func handleContainerAction(c *gin.Context) {
+	var req ContainerActionRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid request body"})
+		return
+	}
+
+	var err error
+	switch req.Action {
+	case "start":
+		err = docker.DefaultManager.StartContainer(req.ID)
+	case "stop":
+		err = docker.DefaultManager.StopContainer(req.ID)
+	case "restart":
+		err = docker.DefaultManager.RestartContainer(req.ID)
+	default:
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Unknown action (must be start, stop, restart)"})
+		return
+	}
+
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{"message": fmt.Sprintf("Container %s %sed", req.ID, req.Action)})
+}
+
+type StackActionRequest struct {
+	Name   string `json:"name" binding:"required"`
+	Action string `json:"action" binding:"required"` // start, stop, restart
+}
+
+func handleStackAction(c *gin.Context) {
+	var req StackActionRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid request body"})
+		return
+	}
+
+	overview, err := docker.DefaultManager.GetOverview()
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+
+	var targetStack *docker.ComposeStack
+	for i := range overview.Stacks {
+		if overview.Stacks[i].Name == req.Name {
+			targetStack = &overview.Stacks[i]
+			break
+		}
+	}
+
+	if targetStack == nil {
+		c.JSON(http.StatusNotFound, gin.H{"error": fmt.Sprintf("Stack %s not found", req.Name)})
+		return
+	}
+
+	var errors []string
+	for _, cntr := range targetStack.Containers {
+		var actionErr error
+		switch req.Action {
+		case "start":
+			actionErr = docker.DefaultManager.StartContainer(cntr.ID)
+		case "stop":
+			actionErr = docker.DefaultManager.StopContainer(cntr.ID)
+		case "restart":
+			actionErr = docker.DefaultManager.RestartContainer(cntr.ID)
+		}
+		if actionErr != nil {
+			errors = append(errors, fmt.Sprintf("%s: %v", cntr.DisplayName, actionErr))
+		}
+	}
+
+	if len(errors) > 0 {
+		c.JSON(http.StatusPartialContent, gin.H{
+			"message": "Some containers encountered errors",
+			"errors":  errors,
+		})
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{"message": fmt.Sprintf("Stack %s %sed successfully", req.Name, req.Action)})
+}
+
+func handleContainerLogs(c *gin.Context) {
+	id := c.Query("id")
+	if id == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Missing container id"})
+		return
+	}
+	tail := c.DefaultQuery("tail", "150")
+	stream := c.DefaultQuery("stream", "false") == "true"
+
+	reader, err := docker.DefaultManager.GetLogs(id, tail, stream)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+	defer reader.Close()
+
+	if stream {
+		c.Header("Content-Type", "text/event-stream")
+		c.Header("Cache-Control", "no-cache")
+		c.Header("Connection", "keep-alive")
+
+		scanner := bufio.NewScanner(reader)
+		// Strip docker multiplex header if present (8 bytes: [STREAM_TYPE, 0, 0, 0, SIZE1, SIZE2, SIZE3, SIZE4])
+		for scanner.Scan() {
+			select {
+			case <-c.Request.Context().Done():
+				return
+			default:
+				raw := scanner.Bytes()
+				line := cleanDockerLogLine(raw)
+				data, _ := json.Marshal(gin.H{"line": line})
+				fmt.Fprintf(c.Writer, "data: %s\n\n", data)
+				c.Writer.Flush()
+			}
+		}
+		return
+	}
+
+	// Non-streaming snapshot
+	var lines []string
+	scanner := bufio.NewScanner(reader)
+	for scanner.Scan() {
+		lines = append(lines, cleanDockerLogLine(scanner.Bytes()))
+	}
+	c.JSON(http.StatusOK, gin.H{"lines": lines, "id": id})
+}
+
+func cleanDockerLogLine(raw []byte) string {
+	if len(raw) > 8 && (raw[0] == 1 || raw[0] == 2) && raw[1] == 0 && raw[2] == 0 && raw[3] == 0 {
+		return string(raw[8:])
+	}
+	return string(raw)
+}

@@ -1,0 +1,426 @@
+<script setup>
+import { ref, computed, onMounted } from 'vue'
+import { 
+  Boxes, 
+  Box, 
+  Play, 
+  Square, 
+  RotateCcw, 
+  Terminal, 
+  RefreshCw, 
+  AlertCircle, 
+  ChevronDown, 
+  ChevronRight,
+  ExternalLink,
+  Layers
+} from 'lucide-vue-next'
+import { fetchDockerOverview, containerAction, stackAction } from '../api/client'
+
+const emit = defineEmits(['notify', 'viewLogs'])
+
+const overview = ref(null)
+const loading = ref(false)
+const collapsedStacks = ref({})
+const actionLoading = ref({}) // key: id -> true
+
+async function loadDocker() {
+  loading.value = true
+  try {
+    const res = await fetchDockerOverview()
+    overview.value = res
+  } catch (err) {
+    emit('notify', { message: '获取 Docker 信息失败: ' + err.message, type: 'error' })
+  } finally {
+    loading.value = false
+  }
+}
+
+function toggleCollapse(stackName) {
+  collapsedStacks.value[stackName] = !collapsedStacks.value[stackName]
+}
+
+async function handleContainerAction(container, action) {
+  const key = container.id
+  actionLoading.value[key] = true
+  try {
+    await containerAction(container.id, action)
+    emit('notify', { 
+      message: `容器 ${container.displayName} 已${action === 'start' ? '启动' : action === 'stop' ? '停止' : '重启'}`, 
+      type: 'success' 
+    })
+    setTimeout(loadDocker, 500)
+  } catch (err) {
+    emit('notify', { message: `操作失败: ${err.message}`, type: 'error' })
+  } finally {
+    actionLoading.value[key] = false
+  }
+}
+
+async function handleStackAction(stackName, action) {
+  actionLoading.value[stackName] = true
+  try {
+    await stackAction(stackName, action)
+    emit('notify', { 
+      message: `Compose 栈 ${stackName} 全部容器已${action === 'start' ? '启动' : action === 'stop' ? '停止' : '重启'}`, 
+      type: 'success' 
+    })
+    setTimeout(loadDocker, 1000)
+  } catch (err) {
+    emit('notify', { message: `栈操作失败: ${err.message}`, type: 'error' })
+  } finally {
+    actionLoading.value[stackName] = false
+  }
+}
+
+function isRunning(state) {
+  return state === 'running'
+}
+
+onMounted(() => {
+  loadDocker()
+})
+</script>
+
+<template>
+  <div class="space-y-5">
+    
+    <!-- Docker Not Available Warning -->
+    <div 
+      v-if="overview && !overview.available" 
+      class="p-4 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-900/60 text-amber-900 dark:text-amber-200 flex items-start gap-3"
+    >
+      <AlertCircle class="w-5 h-5 text-amber-600 dark:text-amber-400 mt-0.5 flex-shrink-0" />
+      <div>
+        <h4 class="font-semibold text-sm">Docker 服务未连接</h4>
+        <p class="text-xs text-amber-700 dark:text-amber-300 mt-1">
+          {{ overview.error || '无法连接宿主机 /var/run/docker.sock，请确保 Docker 已启动且当前运行用户具有访问权限。' }}
+        </p>
+      </div>
+    </div>
+
+    <!-- Controls & Stats Bar -->
+    <div class="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 bg-white dark:bg-neutral-900 p-4 rounded-xl border border-neutral-200 dark:border-neutral-800/80">
+      
+      <!-- Stats summary -->
+      <div class="flex items-center gap-3">
+        <div class="flex items-center gap-2">
+          <Boxes class="w-4 h-4 text-neutral-500" />
+          <span class="text-sm font-bold text-neutral-900 dark:text-white">Docker 容器 & 栈管理</span>
+        </div>
+        <div v-if="overview?.available" class="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-neutral-100 dark:bg-neutral-950 text-xs font-mono text-neutral-600 dark:text-neutral-400 border border-neutral-200/60 dark:border-neutral-800/60">
+          <span>总计: <strong class="text-neutral-900 dark:text-white">{{ overview.totalCount }}</strong></span>
+          <span class="text-neutral-300 dark:text-neutral-700">|</span>
+          <span>运行中: <strong class="text-emerald-500">{{ overview.runningCount }}</strong></span>
+          <span class="text-neutral-300 dark:text-neutral-700">|</span>
+          <span>已停止: <strong class="text-neutral-400">{{ overview.stoppedCount }}</strong></span>
+        </div>
+      </div>
+
+      <!-- Refresh Button -->
+      <button
+        @click="loadDocker"
+        :disabled="loading"
+        class="flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium bg-neutral-900 hover:bg-neutral-800 dark:bg-neutral-100 dark:hover:bg-neutral-200 text-white dark:text-neutral-900 transition-all btn-interaction disabled:opacity-60"
+      >
+        <RefreshCw class="w-3.5 h-3.5" :class="{ 'animate-spin': loading }" />
+        <span>刷新</span>
+      </button>
+
+    </div>
+
+    <!-- Compose Stacks Section -->
+    <div v-if="overview?.stacks && overview.stacks.length > 0" class="space-y-4">
+      <div class="text-xs font-semibold uppercase tracking-wider text-neutral-400">
+        Docker Compose 项目栈 ({{ overview.stacks.length }})
+      </div>
+
+      <div 
+        v-for="stack in overview.stacks" 
+        :key="stack.name"
+        class="card-base overflow-hidden"
+      >
+        <!-- Stack Header -->
+        <div class="p-4 bg-neutral-50/80 dark:bg-neutral-950/60 border-b border-neutral-200 dark:border-neutral-800 flex items-center justify-between">
+          <div 
+            @click="toggleCollapse(stack.name)"
+            class="flex items-center gap-2.5 cursor-pointer select-none group"
+          >
+            <component 
+              :is="collapsedStacks[stack.name] ? ChevronRight : ChevronDown" 
+              class="w-4 h-4 text-neutral-400 group-hover:text-neutral-700 dark:group-hover:text-neutral-200 transition-colors"
+            />
+            <div>
+              <div class="flex items-center gap-2">
+                <span class="font-bold text-sm text-neutral-900 dark:text-white font-mono">{{ stack.name }}</span>
+                <span class="px-2 py-0.5 rounded-full text-[10px] font-mono font-medium" :class="stack.running === stack.total ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20' : 'bg-neutral-200 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-400'">
+                  {{ stack.running }}/{{ stack.total }} 运行中
+                </span>
+              </div>
+              <p v-if="stack.workingDir" class="text-[11px] text-neutral-400 font-mono mt-0.5 truncate max-w-lg">
+                {{ stack.workingDir }}
+              </p>
+            </div>
+          </div>
+
+          <!-- Stack Batch Actions -->
+          <div class="flex items-center gap-1.5 font-sans">
+            <button
+              @click="handleStackAction(stack.name, 'start')"
+              :disabled="actionLoading[stack.name]"
+              class="flex items-center gap-1 px-2.5 py-1 rounded text-xs font-medium bg-white hover:bg-emerald-50 text-neutral-700 hover:text-emerald-700 dark:bg-neutral-800 dark:hover:bg-emerald-950 dark:text-neutral-300 dark:hover:text-emerald-300 border border-neutral-200 dark:border-neutral-700 transition-colors btn-interaction"
+              title="全部启动"
+            >
+              <Play class="w-3 h-3 text-emerald-500" />
+              <span>启动</span>
+            </button>
+            <button
+              @click="handleStackAction(stack.name, 'stop')"
+              :disabled="actionLoading[stack.name]"
+              class="flex items-center gap-1 px-2.5 py-1 rounded text-xs font-medium bg-white hover:bg-rose-50 text-neutral-700 hover:text-rose-700 dark:bg-neutral-800 dark:hover:bg-rose-950 dark:text-neutral-300 dark:hover:text-rose-300 border border-neutral-200 dark:border-neutral-700 transition-colors btn-interaction"
+              title="全部停止"
+            >
+              <Square class="w-3 h-3 text-rose-500" />
+              <span>停止</span>
+            </button>
+            <button
+              @click="handleStackAction(stack.name, 'restart')"
+              :disabled="actionLoading[stack.name]"
+              class="flex items-center gap-1 px-2.5 py-1 rounded text-xs font-medium bg-white hover:bg-blue-50 text-neutral-700 hover:text-blue-700 dark:bg-neutral-800 dark:hover:bg-blue-950 dark:text-neutral-300 dark:hover:text-blue-300 border border-neutral-200 dark:border-neutral-700 transition-colors btn-interaction"
+              title="全部重启"
+            >
+              <RotateCcw class="w-3 h-3 text-blue-500" />
+              <span>重启</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Stack Container Table -->
+        <div v-show="!collapsedStacks[stack.name]" class="overflow-x-auto">
+          <table class="w-full text-left text-xs">
+            <thead class="bg-neutral-50/50 dark:bg-neutral-900/50 text-neutral-400 font-medium border-b border-neutral-200/50 dark:border-neutral-800/50">
+              <tr>
+                <th class="py-2.5 px-4">容器名 / 服务</th>
+                <th class="py-2.5 px-4">镜像 (Image)</th>
+                <th class="py-2.5 px-4">状态</th>
+                <th class="py-2.5 px-4">端口映射</th>
+                <th class="py-2.5 px-4 text-right">操作</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-neutral-100 dark:divide-neutral-800/40 font-mono">
+              <tr 
+                v-for="c in stack.containers" 
+                :key="c.id"
+                class="hover:bg-neutral-50/80 dark:hover:bg-neutral-800/30 transition-colors"
+              >
+                <!-- Container Name -->
+                <td class="py-3 px-4 font-sans">
+                  <div class="flex items-center gap-2">
+                    <span 
+                      class="w-2 h-2 rounded-full flex-shrink-0"
+                      :class="isRunning(c.state) ? 'bg-emerald-500 shadow-sm shadow-emerald-500/50' : 'bg-neutral-400'"
+                    ></span>
+                    <div>
+                      <div class="font-bold text-neutral-900 dark:text-white">{{ c.displayName }}</div>
+                      <div v-if="c.service" class="text-[10px] text-neutral-400 font-mono">service: {{ c.service }}</div>
+                    </div>
+                  </div>
+                </td>
+
+                <!-- Image -->
+                <td class="py-3 px-4 text-neutral-600 dark:text-neutral-300 truncate max-w-[200px]" :title="c.image">
+                  {{ c.image }}
+                </td>
+
+                <!-- Status -->
+                <td class="py-3 px-4">
+                  <span 
+                    class="inline-block px-1.5 py-0.5 rounded text-[10px] font-semibold uppercase"
+                    :class="isRunning(c.state) ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400' : 'bg-neutral-200 dark:bg-neutral-800 text-neutral-500 dark:text-neutral-400'"
+                  >
+                    {{ c.status }}
+                  </span>
+                </td>
+
+                <!-- Ports -->
+                <td class="py-3 px-4 text-[11px] text-neutral-500 dark:text-neutral-400">
+                  <div v-if="c.ports && c.ports.length > 0" class="flex flex-wrap gap-1">
+                    <span 
+                      v-for="(p, pIdx) in c.ports" 
+                      :key="pIdx"
+                      class="px-1.5 py-0.5 rounded bg-neutral-100 dark:bg-neutral-800 text-neutral-700 dark:text-neutral-300 font-mono text-[10px]"
+                    >
+                      <template v-if="p.publicPort">{{ p.publicPort }}:</template>{{ p.privatePort }}/{{ p.type }}
+                    </span>
+                  </div>
+                  <span v-else class="text-neutral-400">-</span>
+                </td>
+
+                <!-- Actions -->
+                <td class="py-3 px-4 text-right font-sans">
+                  <div class="flex items-center justify-end gap-1">
+                    <button
+                      v-if="!isRunning(c.state)"
+                      @click="handleContainerAction(c, 'start')"
+                      :disabled="actionLoading[c.id]"
+                      class="p-1.5 rounded hover:bg-emerald-50 dark:hover:bg-emerald-950 text-emerald-600 dark:text-emerald-400 transition-colors"
+                      title="启动容器"
+                    >
+                      <Play class="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      v-if="isRunning(c.state)"
+                      @click="handleContainerAction(c, 'stop')"
+                      :disabled="actionLoading[c.id]"
+                      class="p-1.5 rounded hover:bg-rose-50 dark:hover:bg-rose-950 text-rose-600 dark:text-rose-400 transition-colors"
+                      title="停止容器"
+                    >
+                      <Square class="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      @click="handleContainerAction(c, 'restart')"
+                      :disabled="actionLoading[c.id]"
+                      class="p-1.5 rounded hover:bg-blue-50 dark:hover:bg-blue-950 text-blue-600 dark:text-blue-400 transition-colors"
+                      title="重启容器"
+                    >
+                      <RotateCcw class="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      @click="emit('viewLogs', c)"
+                      class="p-1.5 rounded hover:bg-neutral-200 dark:hover:bg-neutral-800 text-neutral-600 dark:text-neutral-300 transition-colors"
+                      title="查看实时日志"
+                    >
+                      <Terminal class="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <!-- Standalone Containers Section -->
+    <div v-if="overview?.standalone && overview.standalone.length > 0" class="space-y-4">
+      <div class="text-xs font-semibold uppercase tracking-wider text-neutral-400">
+        独立容器 ({{ overview.standalone.length }})
+      </div>
+
+      <div class="card-base overflow-hidden">
+        <div class="overflow-x-auto">
+          <table class="w-full text-left text-xs">
+            <thead class="bg-neutral-50/80 dark:bg-neutral-950/80 text-neutral-400 font-medium border-b border-neutral-200 dark:border-neutral-800">
+              <tr>
+                <th class="py-3 px-4">容器名</th>
+                <th class="py-3 px-4">镜像 (Image)</th>
+                <th class="py-3 px-4">状态</th>
+                <th class="py-3 px-4">端口映射</th>
+                <th class="py-3 px-4 text-right">操作</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-neutral-100 dark:divide-neutral-800/60 font-mono">
+              <tr 
+                v-for="c in overview.standalone" 
+                :key="c.id"
+                class="hover:bg-neutral-50/80 dark:hover:bg-neutral-800/30 transition-colors"
+              >
+                <!-- Container Name -->
+                <td class="py-3 px-4 font-sans">
+                  <div class="flex items-center gap-2">
+                    <span 
+                      class="w-2 h-2 rounded-full flex-shrink-0"
+                      :class="isRunning(c.state) ? 'bg-emerald-500' : 'bg-neutral-400'"
+                    ></span>
+                    <div>
+                      <div class="font-bold text-neutral-900 dark:text-white">{{ c.displayName }}</div>
+                      <div class="text-[10px] text-neutral-400 font-mono">{{ c.shortId }}</div>
+                    </div>
+                  </div>
+                </td>
+
+                <!-- Image -->
+                <td class="py-3 px-4 text-neutral-600 dark:text-neutral-300 truncate max-w-[200px]" :title="c.image">
+                  {{ c.image }}
+                </td>
+
+                <!-- Status -->
+                <td class="py-3 px-4">
+                  <span 
+                    class="inline-block px-1.5 py-0.5 rounded text-[10px] font-semibold uppercase"
+                    :class="isRunning(c.state) ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400' : 'bg-neutral-200 dark:bg-neutral-800 text-neutral-500 dark:text-neutral-400'"
+                  >
+                    {{ c.status }}
+                  </span>
+                </td>
+
+                <!-- Ports -->
+                <td class="py-3 px-4 text-[11px] text-neutral-500 dark:text-neutral-400">
+                  <div v-if="c.ports && c.ports.length > 0" class="flex flex-wrap gap-1">
+                    <span 
+                      v-for="(p, pIdx) in c.ports" 
+                      :key="pIdx"
+                      class="px-1.5 py-0.5 rounded bg-neutral-100 dark:bg-neutral-800 text-neutral-700 dark:text-neutral-300 font-mono text-[10px]"
+                    >
+                      <template v-if="p.publicPort">{{ p.publicPort }}:</template>{{ p.privatePort }}/{{ p.type }}
+                    </span>
+                  </div>
+                  <span v-else class="text-neutral-400">-</span>
+                </td>
+
+                <!-- Actions -->
+                <td class="py-3 px-4 text-right font-sans">
+                  <div class="flex items-center justify-end gap-1">
+                    <button
+                      v-if="!isRunning(c.state)"
+                      @click="handleContainerAction(c, 'start')"
+                      :disabled="actionLoading[c.id]"
+                      class="p-1.5 rounded hover:bg-emerald-50 dark:hover:bg-emerald-950 text-emerald-600 dark:text-emerald-400 transition-colors"
+                      title="启动容器"
+                    >
+                      <Play class="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      v-if="isRunning(c.state)"
+                      @click="handleContainerAction(c, 'stop')"
+                      :disabled="actionLoading[c.id]"
+                      class="p-1.5 rounded hover:bg-rose-50 dark:hover:bg-rose-950 text-rose-600 dark:text-rose-400 transition-colors"
+                      title="停止容器"
+                    >
+                      <Square class="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      @click="handleContainerAction(c, 'restart')"
+                      :disabled="actionLoading[c.id]"
+                      class="p-1.5 rounded hover:bg-blue-50 dark:hover:bg-blue-950 text-blue-600 dark:text-blue-400 transition-colors"
+                      title="重启容器"
+                    >
+                      <RotateCcw class="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      @click="emit('viewLogs', c)"
+                      class="p-1.5 rounded hover:bg-neutral-200 dark:hover:bg-neutral-800 text-neutral-600 dark:text-neutral-300 transition-colors"
+                      title="查看实时日志"
+                    >
+                      <Terminal class="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <!-- Empty State -->
+    <div 
+      v-if="overview?.available && (!overview.stacks || overview.stacks.length === 0) && (!overview.standalone || overview.standalone.length === 0)"
+      class="card-base p-12 text-center text-neutral-400"
+    >
+      <Box class="w-10 h-10 mx-auto text-neutral-300 dark:text-neutral-700 mb-3" />
+      <h3 class="text-sm font-semibold text-neutral-700 dark:text-neutral-300">未发现任何 Docker 容器</h3>
+      <p class="text-xs text-neutral-500 mt-1">当前 Docker 环境中没有运行或停止的容器。</p>
+    </div>
+
+  </div>
+</template>

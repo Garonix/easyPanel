@@ -1,0 +1,121 @@
+const API_BASE = '/api'
+
+export async function fetchOverview() {
+  const res = await fetch(`${API_BASE}/system/overview`)
+  if (!res.ok) throw new Error('Failed to fetch system overview')
+  return res.json()
+}
+
+export function listenSystemStream(onData, onError) {
+  const evtSource = new EventSource(`${API_BASE}/system/stream`)
+  evtSource.onmessage = (event) => {
+    try {
+      const data = JSON.parse(event.data)
+      onData(data)
+    } catch (e) {
+      console.error('Failed to parse SSE data', e)
+    }
+  }
+  evtSource.onerror = (err) => {
+    if (onError) onError(err)
+  }
+  return () => evtSource.close()
+}
+
+export async function fetchPorts() {
+  const res = await fetch(`${API_BASE}/ports`)
+  if (!res.ok) throw new Error('Failed to fetch ports')
+  return res.json()
+}
+
+export async function killProcess(pid, force = false) {
+  const res = await fetch(`${API_BASE}/process/kill`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ pid: Number(pid), force })
+  })
+  const data = await res.json()
+  if (!res.ok) throw new Error(data.error || 'Failed to kill process')
+  return data
+}
+
+export async function fetchProcesses(sort = 'mem', limit = 60) {
+  const res = await fetch(`${API_BASE}/processes?sort=${sort}&limit=${limit}`)
+  if (!res.ok) throw new Error('Failed to fetch processes')
+  return res.json()
+}
+
+export async function fetchDockerOverview() {
+  const res = await fetch(`${API_BASE}/docker/overview`)
+  if (!res.ok) throw new Error('Failed to fetch Docker info')
+  return res.json()
+}
+
+export async function containerAction(id, action) {
+  const res = await fetch(`${API_BASE}/docker/container/action`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ id, action })
+  })
+  const data = await res.json()
+  if (!res.ok) throw new Error(data.error || `Failed to ${action} container`)
+  return data
+}
+
+export async function stackAction(name, action) {
+  const res = await fetch(`${API_BASE}/docker/stack/action`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ name, action })
+  })
+  const data = await res.json()
+  if (!res.ok) throw new Error(data.error || `Failed to ${action} stack`)
+  return data
+}
+
+export async function fetchContainerLogs(id, tail = 150) {
+  const res = await fetch(`${API_BASE}/docker/container/logs?id=${id}&tail=${tail}`)
+  if (!res.ok) throw new Error('Failed to fetch container logs')
+  return res.json()
+}
+
+export function streamContainerLogs(id, tail = 200, onLine, onError) {
+  const evtSource = new EventSource(`${API_BASE}/docker/container/logs?id=${id}&tail=${tail}&stream=true`)
+  evtSource.onmessage = (event) => {
+    try {
+      const data = JSON.parse(event.data)
+      if (data.line !== undefined) onLine(data.line)
+    } catch (e) {
+      console.error('Failed to parse log line', e)
+    }
+  }
+  evtSource.onerror = (err) => {
+    if (onError) onError(err)
+  }
+  return () => evtSource.close()
+}
+
+// Helpers
+export function formatBytes(bytes, decimals = 1) {
+  if (!bytes || bytes === 0) return '0 B'
+  const k = 1024
+  const dm = decimals < 0 ? 0 : decimals
+  const sizes = ['B', 'KB', 'MB', 'GB', 'TB']
+  const i = Math.floor(Math.log(bytes) / Math.log(k))
+  return parseFloat((bytes / Math.pow(k, i)).toFixed(dm)) + ' ' + sizes[i]
+}
+
+export function formatRate(bytesPerSec) {
+  if (!bytesPerSec || bytesPerSec <= 0) return '0 B/s'
+  return formatBytes(bytesPerSec, 1) + '/s'
+}
+
+export function formatUptime(seconds) {
+  if (!seconds) return '-'
+  const days = Math.floor(seconds / (24 * 3600))
+  const hours = Math.floor((seconds % (24 * 3600)) / 3600)
+  const minutes = Math.floor((seconds % 3600) / 60)
+  if (days > 0) return `${days}天 ${hours}小时`
+  if (hours > 0) return `${hours}小时 ${minutes}分`
+  return `${minutes}分钟`
+}
