@@ -192,15 +192,15 @@ onUnmounted(() => {
 
 <template>
   <aside 
-    class="flex-shrink-0 border-r border-neutral-200 dark:border-neutral-800 bg-neutral-950 text-neutral-100 flex flex-col transition-all duration-300 ease-in-out z-30 shadow-xl"
+    class="h-full flex-shrink-0 border-r border-neutral-800 bg-neutral-950 text-neutral-100 flex flex-col transition-all duration-300 ease-in-out z-30 shadow-2xl"
     :class="{
       'w-[440px]': widthMode === 'normal',
       'w-[640px]': widthMode === 'wide',
       'fixed inset-0 w-full h-full': widthMode === 'fullscreen'
     }"
   >
-    <!-- Sidebar Header -->
-    <div class="flex items-center justify-between px-3.5 py-2.5 border-b border-neutral-800 bg-neutral-900/90 select-none">
+    <!-- Sidebar Header (Aligned with h-16 Navbar height) -->
+    <div class="h-16 flex items-center justify-between px-4 border-b border-neutral-800 bg-neutral-900/90 select-none flex-shrink-0">
       <div class="flex items-center gap-2">
         <TerminalIcon class="w-4 h-4 text-emerald-400" />
         <span class="text-xs font-bold font-mono text-white tracking-wide">主机终端</span>
@@ -215,7 +215,7 @@ onUnmounted(() => {
         <!-- Width toggle -->
         <button
           @click="toggleWidth"
-          class="p-1 rounded text-neutral-400 hover:text-white hover:bg-neutral-800 transition-colors btn-interaction"
+          class="p-1.5 rounded text-neutral-400 hover:text-white hover:bg-neutral-800 transition-colors btn-interaction"
           :title="widthMode === 'normal' ? '展开为加宽宽度' : widthMode === 'wide' ? '切换为全屏' : '恢复默认宽度'"
         >
           <component :is="widthMode === 'fullscreen' ? Minimize2 : Columns" class="w-3.5 h-3.5" />
@@ -224,7 +224,7 @@ onUnmounted(() => {
         <!-- Clear -->
         <button
           @click="handleClear"
-          class="p-1 rounded text-neutral-400 hover:text-white hover:bg-neutral-800 transition-colors btn-interaction"
+          class="p-1.5 rounded text-neutral-400 hover:text-white hover:bg-neutral-800 transition-colors btn-interaction"
           title="清屏"
         >
           <Trash2 class="w-3.5 h-3.5" />
@@ -233,7 +233,7 @@ onUnmounted(() => {
         <!-- Reconnect -->
         <button
           @click="handleReconnect"
-          class="p-1 rounded text-neutral-400 hover:text-white hover:bg-neutral-800 transition-colors btn-interaction"
+          class="p-1.5 rounded text-neutral-400 hover:text-white hover:bg-neutral-800 transition-colors btn-interaction"
           title="重新连接"
         >
           <RotateCcw class="w-3.5 h-3.5" />
@@ -242,7 +242,7 @@ onUnmounted(() => {
         <!-- Collapse / Close -->
         <button
           @click="handleClose"
-          class="p-1 rounded text-neutral-400 hover:text-white hover:bg-neutral-800 transition-colors btn-interaction ml-1"
+          class="p-1.5 rounded text-neutral-400 hover:text-white hover:bg-neutral-800 transition-colors btn-interaction ml-1"
           title="收起终端边栏"
         >
           <ChevronLeft class="w-4 h-4" />
@@ -253,11 +253,11 @@ onUnmounted(() => {
     <!-- Terminal Canvas Container -->
     <div 
       ref="terminalContainerRef" 
-      class="flex-1 w-full h-full p-2 bg-[#0a0a0a] overflow-hidden"
+      class="flex-1 w-full h-full p-2.5 bg-[#0a0a0a] overflow-hidden"
     ></div>
 
     <!-- Sidebar Footer Ribbon -->
-    <div class="px-3 py-1 bg-neutral-900/60 border-t border-neutral-850 text-[10px] font-mono text-neutral-400 flex items-center justify-between select-none">
+    <div class="h-10 px-3.5 bg-neutral-900/60 border-t border-neutral-850 text-[10px] font-mono text-neutral-400 flex items-center justify-between select-none flex-shrink-0">
       <span>bash · PTY</span>
       <span>快捷键: Ctrl+C · 拖拽选区</span>
     </div>

@@ -146,58 +146,58 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <div class="min-h-screen bg-neutral-50 dark:bg-neutral-950 text-neutral-900 dark:text-neutral-100 flex flex-col font-sans transition-colors duration-200">
+  <!-- Full Screen Left-Right Split Container -->
+  <div class="h-screen w-screen overflow-hidden flex flex-row bg-neutral-50 dark:bg-neutral-950 text-neutral-900 dark:text-neutral-100 font-sans transition-colors duration-200">
     
-    <!-- Navbar -->
-    <Navbar 
-      v-model:currentTab="currentTab"
-      :systemData="systemData"
-      :isDarkMode="isDarkMode"
-      :isConnected="isConnected"
-      @toggleTheme="toggleTheme"
-    />
+    <!-- LEFT PANE: Full-Height Terminal Sidebar -->
+    <Transition
+      enter-active-class="transition-all duration-300 ease-out transform"
+      enter-from-class="-translate-x-full opacity-0"
+      enter-to-class="translate-x-0 opacity-100"
+      leave-active-class="transition-all duration-200 ease-in transform"
+      leave-from-class="translate-x-0 opacity-100"
+      leave-to-class="-translate-x-full opacity-0"
+    >
+      <TerminalSidebar 
+        v-if="isTerminalOpen"
+        v-model:isOpen="isTerminalOpen"
+        @notify="showNotification"
+      />
+    </Transition>
 
-    <!-- Body Layout with Left Sidebar Terminal -->
-    <div class="flex-1 flex overflow-hidden relative">
+    <!-- Floating Dock Button to open Terminal when closed -->
+    <Transition
+      enter-active-class="transition-all duration-200 ease-out transform"
+      enter-from-class="-translate-x-full opacity-0"
+      enter-to-class="translate-x-0 opacity-100"
+      leave-active-class="transition-all duration-150 ease-in transform"
+      leave-from-class="translate-x-0 opacity-100"
+      leave-to-class="-translate-x-full opacity-0"
+    >
+      <button 
+        v-if="!isTerminalOpen"
+        @click="toggleTerminal"
+        class="fixed left-0 top-1/2 -translate-y-1/2 z-40 flex items-center justify-center p-2.5 bg-neutral-900/90 hover:bg-neutral-900 text-white dark:bg-neutral-100/90 dark:hover:bg-neutral-100 dark:text-neutral-950 rounded-r-xl shadow-lg border border-l-0 border-neutral-700/50 dark:border-neutral-300/50 transition-all hover:pl-3.5 group"
+        title="展开网页终端 · 快捷键: ` 或 ~"
+      >
+        <TerminalIcon class="w-4 h-4 text-emerald-400 dark:text-emerald-600 transition-transform group-hover:scale-115" />
+      </button>
+    </Transition>
+
+    <!-- RIGHT PANE: Entire Panel Interface (Navbar + Scrollable Main Content + Footer) -->
+    <div class="flex-1 flex flex-col h-full overflow-hidden min-w-0">
       
-      <!-- Left Terminal Sidebar (Smooth Slide-In / Out Animation) -->
-      <Transition
-        enter-active-class="transition-all duration-300 ease-out transform"
-        enter-from-class="-translate-x-full opacity-0"
-        enter-to-class="translate-x-0 opacity-100"
-        leave-active-class="transition-all duration-200 ease-in transform"
-        leave-from-class="translate-x-0 opacity-100"
-        leave-to-class="-translate-x-full opacity-0"
-      >
-        <TerminalSidebar 
-          v-if="isTerminalOpen"
-          v-model:isOpen="isTerminalOpen"
-          @notify="showNotification"
-        />
-      </Transition>
+      <!-- Navbar at the top of the right pane -->
+      <Navbar 
+        v-model:currentTab="currentTab"
+        :systemData="systemData"
+        :isDarkMode="isDarkMode"
+        :isConnected="isConnected"
+        @toggleTheme="toggleTheme"
+      />
 
-      <!-- Floating Dock Button to open Terminal when closed (Clean Icon without '终端' text) -->
-      <Transition
-        enter-active-class="transition-all duration-200 ease-out transform"
-        enter-from-class="-translate-x-full opacity-0"
-        enter-to-class="translate-x-0 opacity-100"
-        leave-active-class="transition-all duration-150 ease-in transform"
-        leave-from-class="translate-x-0 opacity-100"
-        leave-to-class="-translate-x-full opacity-0"
-      >
-        <button 
-          v-if="!isTerminalOpen"
-          @click="toggleTerminal"
-          class="fixed left-0 top-1/2 -translate-y-1/2 z-30 flex items-center justify-center p-2.5 bg-neutral-900/90 hover:bg-neutral-900 text-white dark:bg-neutral-100/90 dark:hover:bg-neutral-100 dark:text-neutral-950 rounded-r-xl shadow-lg border border-l-0 border-neutral-700/50 dark:border-neutral-300/50 transition-all hover:pl-3.5 group"
-          title="展开网页终端 · 快捷键: ` 或 ~"
-        >
-          <TerminalIcon class="w-4 h-4 text-emerald-400 dark:text-emerald-600 transition-transform group-hover:scale-115" />
-        </button>
-      </Transition>
-
-      <!-- Main Content Area -->
+      <!-- Scrollable Main Content Area -->
       <main class="flex-1 overflow-y-auto px-4 sm:px-6 lg:px-8 py-6">
-        
         <div class="max-w-7xl mx-auto w-full">
           <!-- Tab Content Transition -->
           <Transition
@@ -228,19 +228,19 @@ onUnmounted(() => {
             />
           </Transition>
         </div>
-
       </main>
+
+      <!-- Footer at the bottom of the right pane -->
+      <footer class="border-t border-neutral-200 dark:border-neutral-800/80 py-3.5 text-center text-xs text-neutral-400 font-mono flex-shrink-0 bg-white/50 dark:bg-neutral-950/50">
+        <div class="max-w-7xl mx-auto px-4 flex flex-col sm:flex-row items-center justify-between gap-2">
+          <span>FinalPanel · 极简轻量本地运维面板</span>
+          <span class="text-[11px] text-neutral-400">快捷键: 1 概览 · 2 进程与端口 · 3 Docker · ` 展开收起终端</span>
+        </div>
+      </footer>
+
     </div>
 
-    <!-- Footer -->
-    <footer class="border-t border-neutral-200 dark:border-neutral-800/80 py-4 text-center text-xs text-neutral-400 font-mono flex-shrink-0">
-      <div class="max-w-7xl mx-auto px-4 flex flex-col sm:flex-row items-center justify-between gap-2">
-        <span>FinalPanel · 极简轻量本地运维面板</span>
-        <span class="text-[11px] text-neutral-400">快捷键: 1 概览 · 2 进程与端口 · 3 Docker · ` 展开收起终端</span>
-      </div>
-    </footer>
-
-    <!-- Log Viewer Drawer -->
+    <!-- Global Floating Drawers & Modals -->
     <LogDrawer 
       :isOpen="isLogOpen"
       :container="selectedContainerForLogs"
@@ -248,7 +248,6 @@ onUnmounted(() => {
       @notify="showNotification"
     />
 
-    <!-- Container Exec Shell Modal -->
     <ExecModal 
       :isOpen="isExecOpen"
       :container="selectedContainerForExec"
@@ -256,7 +255,6 @@ onUnmounted(() => {
       @notify="showNotification"
     />
 
-    <!-- Floating Toasts -->
     <Toast :toasts="toasts" @close="removeToast" />
 
   </div>
