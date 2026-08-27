@@ -42,10 +42,10 @@ func main() {
 	ips := getLocalIPs()
 
 	log.Printf("==================================================")
-	log.Printf("🚀 FinalPanel 服务已就绪:")
-	log.Printf("   👉 本机访问: http://127.0.0.1:%d", *port)
+	log.Printf("FinalPanel 服务已就绪:")
+	log.Printf("本机访问: http://127.0.0.1:%d", *port)
 	for _, ip := range ips {
-		log.Printf("   👉 局域网访问: http://%s:%d", ip, *port)
+		log.Printf("局域网访问: http://%s:%d", ip, *port)
 	}
 	log.Printf("==================================================")
 

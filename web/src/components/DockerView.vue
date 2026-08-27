@@ -268,10 +268,14 @@ onUnmounted(() => {
       <div 
         v-for="stack in overview.stacks" 
         :key="stack.name"
-        class="card-base overflow-hidden"
+        class="card-base relative transition-all"
+        :class="activeMenuStack === stack.name ? 'z-30 ring-1 ring-neutral-300 dark:ring-neutral-700' : 'z-10'"
       >
         <!-- Stack Header: 3-column aligned layout so ports line up vertically across all stacks -->
-        <div class="p-4 bg-neutral-50/80 dark:bg-neutral-950/60 border-b border-neutral-200 dark:border-neutral-800 grid grid-cols-1 md:grid-cols-[260px_1fr_auto] lg:grid-cols-[300px_1fr_auto] items-center gap-4">
+        <div 
+          class="p-4 bg-neutral-50/80 dark:bg-neutral-950/60 grid grid-cols-1 md:grid-cols-[260px_1fr_auto] lg:grid-cols-[300px_1fr_auto] items-center gap-4 transition-colors"
+          :class="isCollapsed(stack.name) ? 'rounded-xl' : 'rounded-t-xl border-b border-neutral-200 dark:border-neutral-800'"
+        >
           
           <!-- Column 1: Stack Title & Running status (Left fixed width) -->
           <div 
@@ -326,7 +330,7 @@ onUnmounted(() => {
             <!-- Dropdown Popover Menu -->
             <div 
               v-if="activeMenuStack === stack.name"
-              class="absolute right-0 top-full mt-1 z-40 w-44 py-1.5 rounded-xl bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 shadow-xl text-xs animate-in fade-in zoom-in-95 duration-100 font-sans"
+              class="absolute right-0 top-full mt-1.5 z-50 w-44 py-1.5 rounded-xl bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 shadow-2xl text-xs animate-in fade-in zoom-in-95 duration-100 font-sans"
             >
               <button
                 @click.stop="executeStackMenuAction(stack.name, 'start')"
@@ -371,7 +375,7 @@ onUnmounted(() => {
         </div>
 
         <!-- Stack Container Table -->
-        <div v-show="!isCollapsed(stack.name)" class="overflow-x-auto">
+        <div v-show="!isCollapsed(stack.name)" class="overflow-x-auto overflow-hidden rounded-b-xl">
           <table class="w-full text-left text-xs">
             <thead class="bg-neutral-50/50 dark:bg-neutral-900/50 text-neutral-400 font-medium border-b border-neutral-200/50 dark:border-neutral-800/50 whitespace-nowrap">
               <tr>
