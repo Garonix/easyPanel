@@ -537,16 +537,15 @@ onMounted(() => {
                 v-if="item.isGroup"
                 class="bg-indigo-50/40 dark:bg-indigo-950/20 border-l-4 border-indigo-500 hover:bg-indigo-50/70 dark:hover:bg-indigo-950/40 transition-colors"
               >
-                <!-- Group Ports Pill Preview -->
-                <td class="py-3 px-4 font-bold text-sm text-neutral-900 dark:text-white whitespace-nowrap">
-                  <div class="flex items-center gap-1 flex-wrap">
-                    <span v-for="pt in item.ports.slice(0, 3)" :key="pt" class="text-indigo-600 dark:text-indigo-400 font-bold">
-                      :{{ pt }}
-                    </span>
-                    <span v-if="item.ports.length > 3" class="text-[10px] text-neutral-400">
-                      +{{ item.ports.length - 3 }}
-                    </span>
-                  </div>
+                <!-- Group Ports Count -->
+                <td class="py-3 px-4 font-sans whitespace-nowrap">
+                  <button 
+                    @click="togglePortGroupExpand(item.processName)"
+                    class="flex items-center gap-1.5 text-indigo-600 dark:text-indigo-400 font-bold"
+                  >
+                    <component :is="expandedPortGroups[item.processName] ? ChevronDown : ChevronRight" class="w-4 h-4 flex-shrink-0" />
+                    <span>{{ item.count }} 端口</span>
+                  </button>
                 </td>
 
                 <!-- Protocol summary -->
@@ -567,10 +566,9 @@ onMounted(() => {
                     @click="togglePortGroupExpand(item.processName)"
                     class="cursor-pointer flex items-center gap-2 group/title select-none"
                   >
-                    <component :is="expandedPortGroups[item.processName] ? ChevronDown : ChevronRight" class="w-4 h-4 text-indigo-500 flex-shrink-0" />
                     <span class="font-bold text-neutral-900 dark:text-white group-hover/title:underline truncate max-w-[200px]">{{ item.processName }}</span>
                     <span class="px-1.5 py-0.2 rounded text-[10px] font-mono bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 border border-indigo-500/20 whitespace-nowrap">
-                      {{ item.count }} 端口
+                      折叠组
                     </span>
                   </div>
                 </td>
