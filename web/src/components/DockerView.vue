@@ -16,6 +16,7 @@ import {
   Sparkles,
   FileText,
   ArrowUpCircle,
+  ArrowDownCircle,
   MoreVertical,
   Trash2,
   X,
@@ -330,7 +331,7 @@ onUnmounted(() => {
             <!-- Dropdown Popover Menu -->
             <div 
               v-if="activeMenuStack === stack.name"
-              class="absolute right-0 top-full mt-1.5 z-50 w-44 py-1.5 rounded-xl bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 shadow-2xl text-xs animate-in fade-in zoom-in-95 duration-100 font-sans"
+              class="absolute right-0 top-full mt-1.5 z-50 w-48 py-1.5 rounded-xl bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 shadow-2xl text-xs animate-in fade-in zoom-in-95 duration-100 font-sans"
             >
               <button
                 @click.stop="executeStackMenuAction(stack.name, 'start')"
@@ -343,7 +344,7 @@ onUnmounted(() => {
                 @click.stop="executeStackMenuAction(stack.name, 'stop')"
                 class="w-full flex items-center gap-2 px-3 py-2 text-left text-neutral-700 dark:text-neutral-300 hover:bg-neutral-100 dark:hover:bg-neutral-800/80 transition-colors"
               >
-                <Square class="w-3.5 h-3.5 text-rose-500 flex-shrink-0" />
+                <Square class="w-3.5 h-3.5 text-amber-500 flex-shrink-0" />
                 <span>全部停止</span>
               </button>
               <button
@@ -354,11 +355,18 @@ onUnmounted(() => {
                 <span>全部重启</span>
               </button>
               <button
+                @click.stop="executeStackMenuAction(stack.name, 'down')"
+                class="w-full flex items-center gap-2 px-3 py-2 text-left text-neutral-700 dark:text-neutral-300 hover:bg-neutral-100 dark:hover:bg-neutral-800/80 transition-colors"
+              >
+                <ArrowDownCircle class="w-3.5 h-3.5 text-rose-500 flex-shrink-0" />
+                <span>全部下线 (Down)</span>
+              </button>
+              <button
                 @click.stop="executeStackMenuAction(stack.name, 'upgrade')"
                 class="w-full flex items-center gap-2 px-3 py-2 text-left text-neutral-700 dark:text-neutral-300 hover:bg-neutral-100 dark:hover:bg-neutral-800/80 transition-colors"
               >
                 <ArrowUpCircle class="w-3.5 h-3.5 text-purple-500 flex-shrink-0" />
-                <span>升级 (Pull & Up)</span>
+                <span>升级镜像 (Pull & Up)</span>
               </button>
               
               <div class="border-t border-neutral-100 dark:border-neutral-800 my-1"></div>
@@ -368,7 +376,7 @@ onUnmounted(() => {
                 class="w-full flex items-center gap-2 px-3 py-2 text-left text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-colors font-medium"
               >
                 <Trash2 class="w-3.5 h-3.5 text-rose-500 flex-shrink-0" />
-                <span>清除项目栈</span>
+                <span>清除项目栈...</span>
               </button>
             </div>
           </div>
