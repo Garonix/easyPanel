@@ -97,6 +97,24 @@ async function handleSaveScanPaths() {
   }
 }
 
+const sortedStacks = computed(() => {
+  if (!overview.value?.stacks) return []
+  return [...overview.value.stacks].sort((a, b) => {
+    const aRunning = a.running > 0
+    const bRunning = b.running > 0
+    if (aRunning && !bRunning) return -1
+    if (!aRunning && bRunning) return 1
+    return a.name.localeCompare(b.name)
+  })
+})
+
+function openPortUrl(port) {
+  if (!port) return
+  const host = window.location.hostname || '127.0.0.1'
+  const url = `http://${host}:${port}`
+  window.open(url, '_blank', 'noopener,noreferrer')
+}
+
 async function loadDocker() {
   loading.value = true
   try {
@@ -184,10 +202,10 @@ async function executeStackMenuAction(stackName, action) {
 async function handleStackAction(stackName, action) {
   actionLoading.value[stackName] = true
   const actionNames = {
-    up: '启动上线 (Up -d)',
+    up: '上线',
     restart: '重启',
-    down: '下线 (Down)',
-    upgrade: '升级镜像',
+    down: '下线',
+    upgrade: '升级',
     clear: '清除'
   }
   try {
@@ -334,7 +352,7 @@ onUnmounted(() => {
       </div>
 
       <div 
-        v-for="stack in overview.stacks" 
+        v-for="stack in sortedStacks" 
         :key="stack.name"
         class="card-base relative transition-all duration-150"
         :class="[
@@ -380,16 +398,19 @@ onUnmounted(() => {
             </div>
           </div>
 
-          <!-- Column 2: Host Ports (Cleanly Left-Aligned, vertically aligned across all stacks!) -->
+          <!-- Column 2: Host Ports (Clickable to open URL) -->
           <div class="flex items-center gap-1.5 flex-wrap min-w-0">
             <template v-if="getStackPorts(stack).length > 0">
-              <span 
+              <button 
                 v-for="pt in getStackPorts(stack)" 
                 :key="pt"
-                class="px-2 py-0.5 rounded bg-blue-500/10 dark:bg-blue-500/15 text-blue-600 dark:text-blue-400 border border-blue-500/25 font-mono text-[11px] font-bold whitespace-nowrap"
+                @click.stop="openPortUrl(pt)"
+                class="group/pt inline-flex items-center gap-1 px-2 py-0.5 rounded bg-blue-500/10 dark:bg-blue-500/15 text-blue-600 dark:text-blue-400 border border-blue-500/25 font-mono text-[11px] font-bold whitespace-nowrap hover:bg-blue-500/20 dark:hover:bg-blue-500/30 hover:border-blue-500/50 transition-all cursor-pointer"
+                title="在浏览器新标签页打开"
               >
-                {{ pt }}
-              </span>
+                <span>{{ pt }}</span>
+                <ExternalLink class="w-2.5 h-2.5 opacity-40 group-hover/pt:opacity-100 transition-opacity flex-shrink-0" />
+              </button>
             </template>
             <span v-else class="text-[11px] text-neutral-400 font-mono italic">
               无端口占用
@@ -411,35 +432,35 @@ onUnmounted(() => {
             <!-- Dropdown Popover Menu -->
             <div 
               v-if="activeMenuStack === stack.name"
-              class="absolute right-0 top-full mt-1.5 z-50 w-44 py-1.5 rounded-xl bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 shadow-2xl text-xs animate-in fade-in zoom-in-95 duration-100 font-sans"
+              class="absolute right-0 top-full mt-1.5 z-50 w-36 py-1.5 rounded-xl bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 shadow-2xl text-xs animate-in fade-in zoom-in-95 duration-100 font-sans"
             >
               <button
                 @click.stop="executeStackMenuAction(stack.name, 'up')"
                 class="w-full flex items-center gap-2 px-3 py-2 text-left text-neutral-700 dark:text-neutral-300 hover:bg-neutral-100 dark:hover:bg-neutral-800/80 transition-colors"
               >
                 <Play class="w-3.5 h-3.5 text-emerald-500 flex-shrink-0" />
-                <span>启动上线 (Up -d)</span>
+                <span>上线</span>
               </button>
               <button
                 @click.stop="executeStackMenuAction(stack.name, 'restart')"
                 class="w-full flex items-center gap-2 px-3 py-2 text-left text-neutral-700 dark:text-neutral-300 hover:bg-neutral-100 dark:hover:bg-neutral-800/80 transition-colors"
               >
                 <RotateCcw class="w-3.5 h-3.5 text-blue-500 flex-shrink-0" />
-                <span>重启 (Restart)</span>
+                <span>重启</span>
               </button>
               <button
                 @click.stop="executeStackMenuAction(stack.name, 'down')"
                 class="w-full flex items-center gap-2 px-3 py-2 text-left text-neutral-700 dark:text-neutral-300 hover:bg-neutral-100 dark:hover:bg-neutral-800/80 transition-colors"
               >
                 <ArrowDownCircle class="w-3.5 h-3.5 text-rose-500 flex-shrink-0" />
-                <span>下线 (Down)</span>
+                <span>下线</span>
               </button>
               <button
                 @click.stop="executeStackMenuAction(stack.name, 'upgrade')"
                 class="w-full flex items-center gap-2 px-3 py-2 text-left text-neutral-700 dark:text-neutral-300 hover:bg-neutral-100 dark:hover:bg-neutral-800/80 transition-colors"
               >
                 <ArrowUpCircle class="w-3.5 h-3.5 text-purple-500 flex-shrink-0" />
-                <span>升级镜像 (Pull & Up)</span>
+                <span>升级</span>
               </button>
               
               <div class="border-t border-neutral-100 dark:border-neutral-800 my-1"></div>
@@ -449,7 +470,7 @@ onUnmounted(() => {
                 class="w-full flex items-center gap-2 px-3 py-2 text-left text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-colors font-medium"
               >
                 <Trash2 class="w-3.5 h-3.5 text-rose-500 flex-shrink-0" />
-                <span>清除项目栈...</span>
+                <span>清除栈</span>
               </button>
             </div>
           </div>
@@ -505,13 +526,16 @@ onUnmounted(() => {
                 <!-- Ports -->
                 <td class="py-3 px-4 text-[11px] whitespace-nowrap">
                   <div v-if="getHostPorts(c).length > 0" class="flex flex-wrap gap-1">
-                    <span 
+                    <button 
                       v-for="pt in getHostPorts(c)" 
                       :key="pt"
-                      class="px-1.5 py-0.5 rounded bg-blue-500/10 dark:bg-blue-500/15 text-blue-600 dark:text-blue-400 border border-blue-500/25 font-mono text-[10px] font-bold"
+                      @click.stop="openPortUrl(pt)"
+                      class="group/cpt inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-blue-500/10 dark:bg-blue-500/15 text-blue-600 dark:text-blue-400 border border-blue-500/25 font-mono text-[10px] font-bold hover:bg-blue-500/20 dark:hover:bg-blue-500/30 hover:border-blue-500/50 transition-all cursor-pointer"
+                      title="在浏览器新标签页打开"
                     >
-                      {{ pt }}
-                    </span>
+                      <span>{{ pt }}</span>
+                      <ExternalLink class="w-2 h-2 opacity-40 group-hover/cpt:opacity-100 transition-opacity flex-shrink-0" />
+                    </button>
                   </div>
                   <span v-else class="text-neutral-400">-</span>
                 </td>
@@ -627,13 +651,16 @@ onUnmounted(() => {
                 <!-- Ports -->
                 <td class="py-3 px-4 text-[11px] whitespace-nowrap">
                   <div v-if="getHostPorts(c).length > 0" class="flex flex-wrap gap-1">
-                    <span 
+                    <button 
                       v-for="pt in getHostPorts(c)" 
                       :key="pt"
-                      class="px-1.5 py-0.5 rounded bg-blue-500/10 dark:bg-blue-500/15 text-blue-600 dark:text-blue-400 border border-blue-500/25 font-mono text-[10px] font-bold"
+                      @click.stop="openPortUrl(pt)"
+                      class="group/spt inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-blue-500/10 dark:bg-blue-500/15 text-blue-600 dark:text-blue-400 border border-blue-500/25 font-mono text-[10px] font-bold hover:bg-blue-500/20 dark:hover:bg-blue-500/30 hover:border-blue-500/50 transition-all cursor-pointer"
+                      title="在浏览器新标签页打开"
                     >
-                      {{ pt }}
-                    </span>
+                      <span>{{ pt }}</span>
+                      <ExternalLink class="w-2 h-2 opacity-40 group-hover/spt:opacity-100 transition-opacity flex-shrink-0" />
+                    </button>
                   </div>
                   <span v-else class="text-neutral-400">-</span>
                 </td>
@@ -718,7 +745,7 @@ onUnmounted(() => {
             </div>
             <div class="min-w-0 flex-1">
               <h3 class="text-base font-bold text-neutral-900 dark:text-white">
-                确认清除 Docker 栈？
+                确认清除栈？
               </h3>
               <p class="text-xs text-neutral-500 dark:text-neutral-400 mt-1">
                 将对项目栈 <strong class="font-mono text-neutral-900 dark:text-white">{{ clearModal.stack?.name }}</strong> 执行清除程序（<code class="font-mono bg-neutral-100 dark:bg-neutral-800 px-1 py-0.5 rounded text-[11px]">docker compose down</code>）。
