@@ -28,6 +28,7 @@ func SetupRouter(r *gin.Engine) {
 
 		// Process
 		api.GET("/processes", handleGetProcesses)
+		api.GET("/process/inspect", handleInspectProcess)
 		api.POST("/process/kill", handleKillProcess)
 
 		// Docker
@@ -137,6 +138,22 @@ func handleGetProcesses(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"processes": list, "total": len(list)})
+}
+
+func handleInspectProcess(c *gin.Context) {
+	pidStr := c.Query("pid")
+	pid, err := strconv.Atoi(pidStr)
+	if err != nil || pid <= 0 {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid PID"})
+		return
+	}
+
+	detail, err := collector.GetProcessInspect(int32(pid))
+	if err != nil {
+		c.JSON(http.StatusNotFound, gin.H{"error": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, detail)
 }
 
 type KillRequest struct {

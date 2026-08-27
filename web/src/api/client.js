@@ -54,9 +54,15 @@ export async function killProcess(pid, force = false) {
   return data
 }
 
-export async function fetchProcesses(sort = 'mem', limit = 60) {
+export async function fetchProcesses(sort = 'mem', limit = 100) {
   const res = await fetch(`${API_BASE}/processes?sort=${sort}&limit=${limit}`)
   if (!res.ok) throw new Error('Failed to fetch processes')
+  return res.json()
+}
+
+export async function fetchProcessInspect(pid) {
+  const res = await fetch(`${API_BASE}/process/inspect?pid=${pid}`)
+  if (!res.ok) throw new Error('Failed to inspect process')
   return res.json()
 }
 

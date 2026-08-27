@@ -8,10 +8,20 @@ import {
   Sparkles,
   Layers,
   Cpu,
-  ShieldAlert
+  ShieldAlert,
+  ChevronDown,
+  ChevronRight,
+  ArrowUpDown,
+  ArrowUp,
+  ArrowDown,
+  ExternalLink,
+  Zap,
+  Info,
+  FolderTree
 } from 'lucide-vue-next'
-import { fetchPorts, fetchProcesses, killProcess } from '../api/client'
+import { fetchPorts, fetchProcesses, killProcess, formatBytes } from '../api/client'
 import PortFinder from './PortFinder.vue'
+import ProcessInspectDrawer from './ProcessInspectDrawer.vue'
 
 const emit = defineEmits(['notify'])
 
@@ -24,43 +34,205 @@ const portsLoading = ref(false)
 // Process Data
 const processes = ref([])
 const processLoading = ref(false)
-const sortBy = ref('mem') // mem, cpu, pid
+
+// Process Grouping
+const enableGrouping = ref(true)
+const expandedGroups = ref({}) // key: processName -> true/false
 
 // Global Search
 const searchQuery = ref('')
 const isActionLoading = ref(false)
-
-// Show Port Finder Tool Toggle
 const showPortFinder = ref(false)
 
-const filteredPorts = computed(() => {
-  const q = searchQuery.value.trim().toLowerCase()
-  if (!q) return ports.value
+// Process Inspect Drawer
+const isInspectOpen = ref(false)
+const inspectPid = ref(null)
 
-  return ports.value.filter(p => {
-    return (
+// 3-State Sorting for Ports Table
+const portSortKey = ref(null)
+const portSortOrder = ref(null) // 'asc' | 'desc' | null
+
+// 3-State Sorting for Process Table
+const procSortKey = ref('memoryMb')
+const procSortOrder = ref('desc') // 'asc' | 'desc' | null
+
+function togglePortSort(key, defaultOrder = 'asc') {
+  if (portSortKey.value !== key) {
+    portSortKey.value = key
+    portSortOrder.value = defaultOrder
+  } else if (portSortOrder.value === defaultOrder) {
+    portSortOrder.value = defaultOrder === 'asc' ? 'desc' : 'asc'
+  } else if (portSortOrder.value !== null) {
+    portSortKey.value = null
+    portSortOrder.value = null
+  } else {
+    portSortKey.value = key
+    portSortOrder.value = defaultOrder
+  }
+}
+
+function toggleProcSort(key, defaultOrder = 'desc') {
+  if (procSortKey.value !== key) {
+    procSortKey.value = key
+    procSortOrder.value = defaultOrder
+  } else if (procSortOrder.value === defaultOrder) {
+    procSortOrder.value = defaultOrder === 'desc' ? 'asc' : 'desc'
+  } else if (procSortOrder.value !== null) {
+    procSortKey.value = null
+    procSortOrder.value = null
+  } else {
+    procSortKey.value = key
+    procSortOrder.value = defaultOrder
+  }
+}
+
+// Filtered & Sorted Ports
+const processedPorts = computed(() => {
+  let list = [...ports.value]
+  const q = searchQuery.value.trim().toLowerCase()
+
+  if (q) {
+    list = list.filter(p => (
       String(p.port).includes(q) ||
       (p.processName && p.processName.toLowerCase().includes(q)) ||
       (p.pid && String(p.pid).includes(q)) ||
       (p.localIp && p.localIp.toLowerCase().includes(q)) ||
       (p.protocol && p.protocol.toLowerCase().includes(q))
-    )
-  })
+    ))
+  }
+
+  if (portSortKey.value && portSortOrder.value) {
+    const key = portSortKey.value
+    const isAsc = portSortOrder.value === 'asc'
+
+    list.sort((a, b) => {
+      let valA = a[key] ?? ''
+      let valB = b[key] ?? ''
+
+      if (typeof valA === 'string') {
+        return isAsc ? valA.localeCompare(valB) : valB.localeCompare(valA)
+      }
+      return isAsc ? valA - valB : valB - valA
+    })
+  }
+
+  return list
 })
 
-const filteredProcesses = computed(() => {
+// Filtered & Grouped & Sorted Processes
+const processedProcesses = computed(() => {
+  let list = [...processes.value]
   const q = searchQuery.value.trim().toLowerCase()
-  if (!q) return processes.value
 
-  return processes.value.filter(p => {
-    return (
+  if (q) {
+    list = list.filter(p => (
       (p.name && p.name.toLowerCase().includes(q)) ||
       (p.cmdline && p.cmdline.toLowerCase().includes(q)) ||
       (p.username && p.username.toLowerCase().includes(q)) ||
-      String(p.pid).includes(q)
-    )
-  })
+      String(p.pid).includes(q) ||
+      (p.ports && p.ports.some(pt => String(pt).includes(q)))
+    ))
+  }
+
+  // If grouping is enabled, group by process name
+  if (enableGrouping.value) {
+    const groupMap = new Map()
+    for (const p of list) {
+      const gName = p.name || 'unknown'
+      if (!groupMap.has(gName)) {
+        groupMap.set(gName, [])
+      }
+      groupMap.get(gName).push(p)
+    }
+
+    const result = []
+    for (const [name, items] of groupMap.entries()) {
+      if (items.length === 1) {
+        result.push({ isGroup: false, ...items[0] })
+      } else {
+        const totalMem = items.reduce((sum, item) => sum + (item.memoryMb || 0), 0)
+        const totalCpu = items.reduce((sum, item) => sum + (item.cpuPercent || 0), 0)
+        const pids = items.map(i => i.pid)
+        const allPorts = [...new Set(items.flatMap(i => i.ports || []))]
+        
+        result.push({
+          isGroup: true,
+          name: name,
+          count: items.length,
+          totalMemoryMb: totalMem,
+          totalCpuPercent: totalCpu,
+          pids: pids,
+          username: items[0].username,
+          ports: allPorts,
+          items: items
+        })
+      }
+    }
+
+    // Apply sorting to top-level items
+    if (procSortKey.value && procSortOrder.value) {
+      const key = procSortKey.value
+      const isAsc = procSortOrder.value === 'asc'
+
+      result.sort((a, b) => {
+        let valA, valB
+        if (key === 'memoryMb') {
+          valA = a.isGroup ? a.totalMemoryMb : (a.memoryMb || 0)
+          valB = b.isGroup ? b.totalMemoryMb : (b.memoryMb || 0)
+        } else if (key === 'cpuPercent') {
+          valA = a.isGroup ? a.totalCpuPercent : (a.cpuPercent || 0)
+          valB = b.isGroup ? b.totalCpuPercent : (b.cpuPercent || 0)
+        } else if (key === 'pid') {
+          valA = a.isGroup ? a.pids[0] : a.pid
+          valB = b.isGroup ? b.pids[0] : b.pid
+        } else {
+          valA = a[key] ?? ''
+          valB = b[key] ?? ''
+        }
+
+        if (typeof valA === 'string') {
+          return isAsc ? valA.localeCompare(valB) : valB.localeCompare(valA)
+        }
+        return isAsc ? valA - valB : valB - valA
+      })
+    }
+
+    return result
+  }
+
+  // Non-grouped flat list sorting
+  if (procSortKey.value && procSortOrder.value) {
+    const key = procSortKey.value
+    const isAsc = procSortOrder.value === 'asc'
+
+    list.sort((a, b) => {
+      let valA = a[key] ?? ''
+      let valB = b[key] ?? ''
+      if (typeof valA === 'string') {
+        return isAsc ? valA.localeCompare(valB) : valB.localeCompare(valA)
+      }
+      return isAsc ? valA - valB : valB - valA
+    })
+  }
+
+  return list.map(item => ({ isGroup: false, ...item }))
 })
+
+function toggleGroupExpand(groupName) {
+  expandedGroups.value[groupName] = !expandedGroups.value[groupName]
+}
+
+function openInspect(pid) {
+  if (!pid) return
+  inspectPid.value = pid
+  isInspectOpen.value = true
+}
+
+function jumpToPort(port) {
+  isInspectOpen.value = false
+  currentSubTab.value = 'ports'
+  searchQuery.value = String(port)
+}
 
 async function loadPorts() {
   portsLoading.value = true
@@ -77,7 +249,7 @@ async function loadPorts() {
 async function loadProcesses() {
   processLoading.value = true
   try {
-    const res = await fetchProcesses(sortBy.value, 80)
+    const res = await fetchProcesses('mem', 150)
     processes.value = res.processes || []
   } catch (err) {
     emit('notify', { message: '获取进程列表失败: ' + err.message, type: 'error' })
@@ -87,11 +259,8 @@ async function loadProcesses() {
 }
 
 function refreshCurrent() {
-  if (currentSubTab.value === 'ports') {
-    loadPorts()
-  } else {
-    loadProcesses()
-  }
+  loadPorts()
+  loadProcesses()
 }
 
 async function handleKill(pid, force = false) {
@@ -103,10 +272,7 @@ async function handleKill(pid, force = false) {
       message: `成功${force ? '强制强杀' : '终止'}进程 (PID ${pid})`, 
       type: 'success' 
     })
-    setTimeout(() => {
-      loadPorts()
-      loadProcesses()
-    }, 400)
+    setTimeout(refreshCurrent, 400)
   } catch (err) {
     emit('notify', { message: `杀进程失败: ${err.message}`, type: 'error' })
   } finally {
@@ -114,9 +280,22 @@ async function handleKill(pid, force = false) {
   }
 }
 
-function handleSortChange(sort) {
-  sortBy.value = sort
-  loadProcesses()
+async function handleKillGroup(group, force = false) {
+  if (!group.pids || group.pids.length === 0) return
+  isActionLoading.value = true
+  let success = 0
+  for (const pid of group.pids) {
+    try {
+      await killProcess(pid, force)
+      success++
+    } catch (e) {}
+  }
+  emit('notify', { 
+    message: `已批量${force ? '强杀' : '终止'} ${group.name} 组下的 ${success} 个进程`, 
+    type: 'success' 
+  })
+  setTimeout(refreshCurrent, 500)
+  isActionLoading.value = false
 }
 
 onMounted(() => {
@@ -135,7 +314,7 @@ onMounted(() => {
       <div class="flex items-center gap-1 bg-neutral-100 dark:bg-neutral-950 p-1 rounded-xl border border-neutral-200/60 dark:border-neutral-800/60">
         <button
           @click="currentSubTab = 'ports'"
-          class="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-all duration-150 btn-interaction"
+          class="flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-medium transition-all duration-150 btn-interaction"
           :class="currentSubTab === 'ports' 
             ? 'bg-white dark:bg-neutral-800 text-neutral-900 dark:text-white shadow-sm font-semibold' 
             : 'text-neutral-500 hover:text-neutral-900 dark:text-neutral-400 dark:hover:text-white'"
@@ -149,7 +328,7 @@ onMounted(() => {
 
         <button
           @click="currentSubTab = 'processes'"
-          class="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-all duration-150 btn-interaction"
+          class="flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-medium transition-all duration-150 btn-interaction"
           :class="currentSubTab === 'processes' 
             ? 'bg-white dark:bg-neutral-800 text-neutral-900 dark:text-white shadow-sm font-semibold' 
             : 'text-neutral-500 hover:text-neutral-900 dark:text-neutral-400 dark:hover:text-white'"
@@ -168,7 +347,7 @@ onMounted(() => {
         <input
           v-model="searchQuery"
           type="text"
-          :placeholder="currentSubTab === 'ports' ? '搜索端口、进程名、PID 或监听 IP...' : '搜索进程名、PID、用户或启动命令...'"
+          :placeholder="currentSubTab === 'ports' ? '搜索端口、进程名、PID 或监听 IP...' : '搜索进程名、PID、用户、命令或端口号...'"
           class="w-full pl-9 pr-8 py-2 text-xs rounded-lg bg-neutral-100 dark:bg-neutral-950 border border-neutral-200 dark:border-neutral-800 focus:outline-none focus:ring-1 focus:ring-neutral-400 dark:focus:ring-neutral-600 text-neutral-900 dark:text-white placeholder-neutral-400 font-mono transition-all"
         />
         <span v-if="searchQuery" @click="searchQuery = ''" class="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-neutral-400 hover:text-neutral-600 cursor-pointer">✕</span>
@@ -177,42 +356,29 @@ onMounted(() => {
       <!-- Action Tools -->
       <div class="flex items-center gap-2">
         
-        <!-- Toggle Port Finder button (when in ports tab) -->
+        <!-- Toggle Port Finder button (in ports tab) -->
         <button
           v-if="currentSubTab === 'ports'"
           @click="showPortFinder = !showPortFinder"
-          class="flex items-center gap-1.5 px-2.5 py-2 rounded-lg text-xs font-medium transition-colors btn-interaction"
-          :class="showPortFinder ? 'bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/30' : 'bg-neutral-100 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-300 border border-neutral-200 dark:border-neutral-700'"
+          class="flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium transition-colors btn-interaction"
+          :class="showPortFinder ? 'bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/30 font-semibold' : 'bg-neutral-100 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-300 border border-neutral-200 dark:border-neutral-700'"
           title="展开可用端口探测推荐工具"
         >
           <Sparkles class="w-3.5 h-3.5 text-amber-500" />
-          <span>端口探测推荐</span>
+          <span>可用端口探测</span>
         </button>
 
-        <!-- Process Sort Buttons (when in process tab) -->
-        <div v-if="currentSubTab === 'processes'" class="flex items-center bg-neutral-100 dark:bg-neutral-950 p-1 rounded-lg border border-neutral-200/60 dark:border-neutral-800/60 text-xs">
-          <button
-            @click="handleSortChange('mem')"
-            class="px-2 py-0.5 rounded font-medium transition-colors"
-            :class="sortBy === 'mem' ? 'bg-white dark:bg-neutral-800 text-neutral-900 dark:text-white shadow-sm' : 'text-neutral-500 hover:text-neutral-900 dark:text-neutral-400'"
-          >
-            内存
-          </button>
-          <button
-            @click="handleSortChange('cpu')"
-            class="px-2 py-0.5 rounded font-medium transition-colors"
-            :class="sortBy === 'cpu' ? 'bg-white dark:bg-neutral-800 text-neutral-900 dark:text-white shadow-sm' : 'text-neutral-500 hover:text-neutral-900 dark:text-neutral-400'"
-          >
-            CPU
-          </button>
-          <button
-            @click="handleSortChange('pid')"
-            class="px-2 py-0.5 rounded font-medium transition-colors"
-            :class="sortBy === 'pid' ? 'bg-white dark:bg-neutral-800 text-neutral-900 dark:text-white shadow-sm' : 'text-neutral-500 hover:text-neutral-900 dark:text-neutral-400'"
-          >
-            PID
-          </button>
-        </div>
+        <!-- Process Grouping Toggle (in process tab) -->
+        <button
+          v-if="currentSubTab === 'processes'"
+          @click="enableGrouping = !enableGrouping"
+          class="flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium transition-colors btn-interaction"
+          :class="enableGrouping ? 'bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 border border-indigo-500/30 font-semibold' : 'bg-neutral-100 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-300 border border-neutral-200 dark:border-neutral-700'"
+          title="将具有相同名称的 Worker 进程聚合成折叠组"
+        >
+          <FolderTree class="w-3.5 h-3.5 text-indigo-500" />
+          <span>同名进程折叠</span>
+        </button>
 
         <!-- Refresh -->
         <button
@@ -233,31 +399,89 @@ onMounted(() => {
       @notify="(n) => emit('notify', n)"
     />
 
-    <!-- VIEW 1: Ports Table -->
+    <!-- ========================================== -->
+    <!-- VIEW 1: Ports Table (with 3-state sorting)  -->
+    <!-- ========================================== -->
     <div v-if="currentSubTab === 'ports'" class="card-base overflow-hidden">
       <div class="overflow-x-auto">
         <table class="w-full text-left text-xs">
-          <thead class="bg-neutral-50 dark:bg-neutral-950/80 border-b border-neutral-200 dark:border-neutral-800 text-neutral-500 dark:text-neutral-400 font-medium">
+          <thead class="bg-neutral-50 dark:bg-neutral-950/80 border-b border-neutral-200 dark:border-neutral-800 text-neutral-500 dark:text-neutral-400 font-medium select-none">
             <tr>
-              <th class="py-3 px-4">端口 (Port)</th>
-              <th class="py-3 px-4">协议</th>
-              <th class="py-3 px-4">监听地址 (Bind IP)</th>
-              <th class="py-3 px-4">关联进程 (Process)</th>
-              <th class="py-3 px-4">PID</th>
-              <th class="py-3 px-4">用户 / 内存</th>
+              <!-- Port Header -->
+              <th @click="togglePortSort('port', 'asc')" class="py-3 px-4 cursor-pointer hover:text-neutral-900 dark:hover:text-white transition-colors group">
+                <div class="flex items-center gap-1">
+                  <span>端口 (Port)</span>
+                  <ArrowUp v-if="portSortKey === 'port' && portSortOrder === 'asc'" class="w-3 h-3 text-emerald-500" />
+                  <ArrowDown v-else-if="portSortKey === 'port' && portSortOrder === 'desc'" class="w-3 h-3 text-emerald-500" />
+                  <ArrowUpDown v-else class="w-3 h-3 opacity-20 group-hover:opacity-60" />
+                </div>
+              </th>
+
+              <!-- Protocol Header -->
+              <th @click="togglePortSort('protocol', 'asc')" class="py-3 px-4 cursor-pointer hover:text-neutral-900 dark:hover:text-white transition-colors group">
+                <div class="flex items-center gap-1">
+                  <span>协议</span>
+                  <ArrowUp v-if="portSortKey === 'protocol' && portSortOrder === 'asc'" class="w-3 h-3 text-emerald-500" />
+                  <ArrowDown v-else-if="portSortKey === 'protocol' && portSortOrder === 'desc'" class="w-3 h-3 text-emerald-500" />
+                  <ArrowUpDown v-else class="w-3 h-3 opacity-20 group-hover:opacity-60" />
+                </div>
+              </th>
+
+              <!-- Bind IP Header -->
+              <th @click="togglePortSort('localIp', 'asc')" class="py-3 px-4 cursor-pointer hover:text-neutral-900 dark:hover:text-white transition-colors group">
+                <div class="flex items-center gap-1">
+                  <span>监听地址 (Bind IP)</span>
+                  <ArrowUp v-if="portSortKey === 'localIp' && portSortOrder === 'asc'" class="w-3 h-3 text-emerald-500" />
+                  <ArrowDown v-else-if="portSortKey === 'localIp' && portSortOrder === 'desc'" class="w-3 h-3 text-emerald-500" />
+                  <ArrowUpDown v-else class="w-3 h-3 opacity-20 group-hover:opacity-60" />
+                </div>
+              </th>
+
+              <!-- Process Name Header -->
+              <th @click="togglePortSort('processName', 'asc')" class="py-3 px-4 cursor-pointer hover:text-neutral-900 dark:hover:text-white transition-colors group">
+                <div class="flex items-center gap-1">
+                  <span>关联进程 (点击详情)</span>
+                  <ArrowUp v-if="portSortKey === 'processName' && portSortOrder === 'asc'" class="w-3 h-3 text-emerald-500" />
+                  <ArrowDown v-else-if="portSortKey === 'processName' && portSortOrder === 'desc'" class="w-3 h-3 text-emerald-500" />
+                  <ArrowUpDown v-else class="w-3 h-3 opacity-20 group-hover:opacity-60" />
+                </div>
+              </th>
+
+              <!-- PID Header -->
+              <th @click="togglePortSort('pid', 'asc')" class="py-3 px-4 cursor-pointer hover:text-neutral-900 dark:hover:text-white transition-colors group">
+                <div class="flex items-center gap-1">
+                  <span>PID</span>
+                  <ArrowUp v-if="portSortKey === 'pid' && portSortOrder === 'asc'" class="w-3 h-3 text-emerald-500" />
+                  <ArrowDown v-else-if="portSortKey === 'pid' && portSortOrder === 'desc'" class="w-3 h-3 text-emerald-500" />
+                  <ArrowUpDown v-else class="w-3 h-3 opacity-20 group-hover:opacity-60" />
+                </div>
+              </th>
+
+              <!-- Memory Header -->
+              <th @click="togglePortSort('memoryMb', 'desc')" class="py-3 px-4 cursor-pointer hover:text-neutral-900 dark:hover:text-white transition-colors group">
+                <div class="flex items-center gap-1">
+                  <span>资源占用 (内存 / CPU)</span>
+                  <ArrowUp v-if="portSortKey === 'memoryMb' && portSortOrder === 'asc'" class="w-3 h-3 text-emerald-500" />
+                  <ArrowDown v-else-if="portSortKey === 'memoryMb' && portSortOrder === 'desc'" class="w-3 h-3 text-emerald-500" />
+                  <ArrowUpDown v-else class="w-3 h-3 opacity-20 group-hover:opacity-60" />
+                </div>
+              </th>
+
               <th class="py-3 px-4 text-right">操作</th>
             </tr>
           </thead>
           <tbody class="divide-y divide-neutral-100 dark:divide-neutral-800/60 font-mono">
             <tr 
-              v-for="p in filteredPorts" 
+              v-for="p in processedPorts" 
               :key="`${p.protocol}-${p.localIp}-${p.port}`"
               class="hover:bg-neutral-50/80 dark:hover:bg-neutral-800/30 transition-colors group"
             >
+              <!-- Port -->
               <td class="py-3 px-4 font-bold text-sm text-neutral-900 dark:text-white">
                 :{{ p.port }}
               </td>
 
+              <!-- Protocol -->
               <td class="py-3 px-4">
                 <span 
                   class="inline-block px-1.5 py-0.5 rounded text-[10px] font-semibold uppercase"
@@ -267,36 +491,56 @@ onMounted(() => {
                 </span>
               </td>
 
+              <!-- Local IP -->
               <td class="py-3 px-4 text-neutral-600 dark:text-neutral-300">
                 {{ p.localIp || '*' }}
               </td>
 
+              <!-- Process Name (Click to open Inspector) -->
               <td class="py-3 px-4 font-sans">
-                <div class="font-semibold text-neutral-900 dark:text-white truncate max-w-[200px]" :title="p.cmdline">
-                  {{ p.processName || (p.pid > 0 ? '未知服务' : '系统权限限制/内核') }}
+                <div 
+                  v-if="p.pid > 0"
+                  @click="openInspect(p.pid)"
+                  class="cursor-pointer group/proc inline-block"
+                >
+                  <div class="font-semibold text-neutral-900 dark:text-white group-hover/proc:text-emerald-500 dark:group-hover/proc:text-emerald-400 flex items-center gap-1.5 transition-colors">
+                    <span class="truncate max-w-[200px]" :title="p.cmdline">{{ p.processName || '未知服务' }}</span>
+                    <ExternalLink class="w-3 h-3 opacity-0 group-hover/proc:opacity-100 transition-opacity" />
+                  </div>
+                  <div v-if="p.cmdline" class="text-[10px] text-neutral-400 font-mono truncate max-w-[260px]">
+                    {{ p.cmdline }}
+                  </div>
                 </div>
-                <div v-if="p.cmdline" class="text-[10px] text-neutral-400 font-mono truncate max-w-[260px]">
-                  {{ p.cmdline }}
-                </div>
+                <span v-else class="text-neutral-400 italic">内核或系统限制</span>
               </td>
 
+              <!-- PID -->
               <td class="py-3 px-4">
-                <span v-if="p.pid > 0" class="text-neutral-700 dark:text-neutral-300 font-bold">
+                <button
+                  v-if="p.pid > 0"
+                  @click="openInspect(p.pid)"
+                  class="text-neutral-700 dark:text-neutral-300 font-bold hover:text-emerald-500 dark:hover:text-emerald-400 hover:underline transition-colors"
+                  title="点击查看此 PID 完整详情"
+                >
                   {{ p.pid }}
-                </span>
+                </button>
                 <span v-else class="text-neutral-400">-</span>
               </td>
 
+              <!-- Resources (Mem / CPU) -->
               <td class="py-3 px-4 font-sans text-neutral-500 dark:text-neutral-400 text-[11px]">
-                <div v-if="p.pid > 0">
-                  <span>{{ p.username || 'root' }}</span>
-                  <span v-if="p.memoryMb > 0" class="ml-1.5 font-mono text-[10px] text-neutral-400">
-                    ({{ p.memoryMb.toFixed(1) }} MB)
+                <div v-if="p.pid > 0" class="flex items-center gap-2">
+                  <span class="font-mono text-neutral-800 dark:text-neutral-200 font-medium">
+                    {{ p.memoryMb ? p.memoryMb.toFixed(1) + ' MB' : '-' }}
+                  </span>
+                  <span v-if="p.cpuPercent > 0" class="font-mono text-[10px] text-neutral-400">
+                    ({{ p.cpuPercent.toFixed(1) }}% CPU)
                   </span>
                 </div>
                 <span v-else>-</span>
               </td>
 
+              <!-- Actions -->
               <td class="py-3 px-4 text-right font-sans">
                 <div v-if="p.pid > 0" class="flex items-center justify-end gap-1.5">
                   <button
@@ -318,7 +562,7 @@ onMounted(() => {
               </td>
             </tr>
 
-            <tr v-if="filteredPorts.length === 0">
+            <tr v-if="processedPorts.length === 0">
               <td colspan="7" class="py-12 text-center text-neutral-400">
                 <div class="flex flex-col items-center justify-center gap-2">
                   <Network class="w-8 h-8 text-neutral-300 dark:text-neutral-700" />
@@ -331,81 +575,321 @@ onMounted(() => {
       </div>
     </div>
 
-    <!-- VIEW 2: Process Table -->
+    <!-- ============================================== -->
+    <!-- VIEW 2: Process Table (with Grouping & Sort)  -->
+    <!-- ============================================== -->
     <div v-else-if="currentSubTab === 'processes'" class="card-base overflow-hidden">
       <div class="overflow-x-auto">
         <table class="w-full text-left text-xs">
-          <thead class="bg-neutral-50 dark:bg-neutral-950/80 border-b border-neutral-200 dark:border-neutral-800 text-neutral-500 dark:text-neutral-400 font-medium">
+          <thead class="bg-neutral-50 dark:bg-neutral-950/80 border-b border-neutral-200 dark:border-neutral-800 text-neutral-500 dark:text-neutral-400 font-medium select-none">
             <tr>
-              <th class="py-3 px-4">PID</th>
-              <th class="py-3 px-4">进程名 (Name)</th>
-              <th class="py-3 px-4">用户</th>
-              <th class="py-3 px-4">CPU %</th>
-              <th class="py-3 px-4">物理内存 (RSS)</th>
-              <th class="py-3 px-4">启动命令 (Command)</th>
+              <!-- PID Header -->
+              <th @click="toggleProcSort('pid', 'asc')" class="py-3 px-4 cursor-pointer hover:text-neutral-900 dark:hover:text-white transition-colors group">
+                <div class="flex items-center gap-1">
+                  <span>PID</span>
+                  <ArrowUp v-if="procSortKey === 'pid' && procSortOrder === 'asc'" class="w-3 h-3 text-indigo-500" />
+                  <ArrowDown v-else-if="procSortKey === 'pid' && procSortOrder === 'desc'" class="w-3 h-3 text-indigo-500" />
+                  <ArrowUpDown v-else class="w-3 h-3 opacity-20 group-hover:opacity-60" />
+                </div>
+              </th>
+
+              <!-- Name Header -->
+              <th @click="toggleProcSort('name', 'asc')" class="py-3 px-4 cursor-pointer hover:text-neutral-900 dark:hover:text-white transition-colors group">
+                <div class="flex items-center gap-1">
+                  <span>进程名 (Name)</span>
+                  <ArrowUp v-if="procSortKey === 'name' && procSortOrder === 'asc'" class="w-3 h-3 text-indigo-500" />
+                  <ArrowDown v-else-if="procSortKey === 'name' && procSortOrder === 'desc'" class="w-3 h-3 text-indigo-500" />
+                  <ArrowUpDown v-else class="w-3 h-3 opacity-20 group-hover:opacity-60" />
+                </div>
+              </th>
+
+              <!-- User Header -->
+              <th @click="toggleProcSort('username', 'asc')" class="py-3 px-4 cursor-pointer hover:text-neutral-900 dark:hover:text-white transition-colors group">
+                <div class="flex items-center gap-1">
+                  <span>用户</span>
+                  <ArrowUp v-if="procSortKey === 'username' && procSortOrder === 'asc'" class="w-3 h-3 text-indigo-500" />
+                  <ArrowDown v-else-if="procSortKey === 'username' && procSortOrder === 'desc'" class="w-3 h-3 text-indigo-500" />
+                  <ArrowUpDown v-else class="w-3 h-3 opacity-20 group-hover:opacity-60" />
+                </div>
+              </th>
+
+              <!-- CPU% Header -->
+              <th @click="toggleProcSort('cpuPercent', 'desc')" class="py-3 px-4 cursor-pointer hover:text-neutral-900 dark:hover:text-white transition-colors group">
+                <div class="flex items-center gap-1">
+                  <span>CPU %</span>
+                  <ArrowUp v-if="procSortKey === 'cpuPercent' && procSortOrder === 'asc'" class="w-3 h-3 text-indigo-500" />
+                  <ArrowDown v-else-if="procSortKey === 'cpuPercent' && procSortOrder === 'desc'" class="w-3 h-3 text-indigo-500" />
+                  <ArrowUpDown v-else class="w-3 h-3 opacity-20 group-hover:opacity-60" />
+                </div>
+              </th>
+
+              <!-- Memory Header -->
+              <th @click="toggleProcSort('memoryMb', 'desc')" class="py-3 px-4 cursor-pointer hover:text-neutral-900 dark:hover:text-white transition-colors group">
+                <div class="flex items-center gap-1">
+                  <span>物理内存 (RSS)</span>
+                  <ArrowUp v-if="procSortKey === 'memoryMb' && procSortOrder === 'asc'" class="w-3 h-3 text-indigo-500" />
+                  <ArrowDown v-else-if="procSortKey === 'memoryMb' && procSortOrder === 'desc'" class="w-3 h-3 text-indigo-500" />
+                  <ArrowUpDown v-else class="w-3 h-3 opacity-20 group-hover:opacity-60" />
+                </div>
+              </th>
+
+              <!-- Ports / Command Header -->
+              <th class="py-3 px-4">
+                <span>绑定端口 / 启动命令</span>
+              </th>
+
               <th class="py-3 px-4 text-right">操作</th>
             </tr>
           </thead>
           <tbody class="divide-y divide-neutral-100 dark:divide-neutral-800/60 font-mono">
-            <tr 
-              v-for="p in filteredProcesses" 
-              :key="p.pid"
-              class="hover:bg-neutral-50/80 dark:hover:bg-neutral-800/30 transition-colors group"
-            >
-              <td class="py-3 px-4 font-bold text-neutral-700 dark:text-neutral-300">
-                {{ p.pid }}
-              </td>
+            <template v-for="item in processedProcesses" :key="item.isGroup ? item.name : item.pid">
+              
+              <!-- Case A: Group Header Row (Distinct Group Styling) -->
+              <tr 
+                v-if="item.isGroup"
+                class="bg-indigo-50/40 dark:bg-indigo-950/20 border-l-4 border-indigo-500 hover:bg-indigo-50/70 dark:hover:bg-indigo-950/40 transition-colors"
+              >
+                <!-- PID: Group Count Badge -->
+                <td class="py-3 px-4 font-sans">
+                  <button 
+                    @click="toggleGroupExpand(item.name)"
+                    class="flex items-center gap-1.5 text-indigo-600 dark:text-indigo-400 font-bold"
+                  >
+                    <component :is="expandedGroups[item.name] ? ChevronDown : ChevronRight" class="w-4 h-4 flex-shrink-0" />
+                    <span>{{ item.count }} 实例</span>
+                  </button>
+                </td>
 
-              <td class="py-3 px-4 font-sans">
-                <div class="font-semibold text-neutral-900 dark:text-white truncate max-w-[180px]">
-                  {{ p.name }}
-                </div>
-              </td>
+                <!-- Name & Expand Trigger -->
+                <td class="py-3 px-4 font-sans">
+                  <div 
+                    @click="toggleGroupExpand(item.name)"
+                    class="font-bold text-neutral-900 dark:text-white cursor-pointer hover:underline flex items-center gap-2"
+                  >
+                    <span>{{ item.name }}</span>
+                    <span class="px-1.5 py-0.2 rounded text-[10px] font-mono bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 border border-indigo-500/20">
+                      折叠组
+                    </span>
+                  </div>
+                </td>
 
-              <td class="py-3 px-4 text-neutral-500 dark:text-neutral-400 text-[11px] font-sans">
-                {{ p.username || 'root' }}
-              </td>
+                <!-- User -->
+                <td class="py-3 px-4 text-neutral-500 dark:text-neutral-400 text-[11px] font-sans">
+                  {{ item.username || 'root' }}
+                </td>
 
-              <td class="py-3 px-4">
-                <span 
-                  class="font-semibold"
-                  :class="p.cpuPercent > 50 ? 'text-rose-500' : p.cpuPercent > 10 ? 'text-amber-500' : 'text-neutral-700 dark:text-neutral-300'"
+                <!-- Total CPU -->
+                <td class="py-3 px-4 font-semibold" :class="item.totalCpuPercent > 50 ? 'text-rose-500' : 'text-indigo-600 dark:text-indigo-400'">
+                  {{ item.totalCpuPercent ? item.totalCpuPercent.toFixed(1) + '%' : '0.0%' }}
+                </td>
+
+                <!-- Total Memory -->
+                <td class="py-3 px-4 font-semibold text-indigo-600 dark:text-indigo-400">
+                  {{ item.totalMemoryMb ? item.totalMemoryMb.toFixed(1) + ' MB' : '-' }}
+                  <span class="text-[10px] text-neutral-400 font-normal ml-0.5">(汇总)</span>
+                </td>
+
+                <!-- Ports / Cmdline -->
+                <td class="py-3 px-4">
+                  <div class="flex items-center gap-1.5 flex-wrap">
+                    <button
+                      v-for="pt in item.ports"
+                      :key="pt"
+                      @click="jumpToPort(pt)"
+                      class="px-1.5 py-0.5 rounded bg-blue-500/10 hover:bg-blue-500/20 text-blue-600 dark:text-blue-400 border border-blue-500/30 text-[10px] font-bold"
+                      title="点击在端口管理中定位"
+                    >
+                      :{{ pt }}
+                    </button>
+                    <span class="text-[11px] text-neutral-400 font-sans italic">
+                      包含 PID: {{ item.pids.join(', ') }}
+                    </span>
+                  </div>
+                </td>
+
+                <!-- Batch Actions -->
+                <td class="py-3 px-4 text-right font-sans">
+                  <div class="flex items-center justify-end gap-1.5">
+                    <button
+                      @click="handleKillGroup(item, false)"
+                      class="px-2 py-1 rounded text-[11px] font-medium bg-indigo-100 hover:bg-rose-100 text-indigo-700 hover:text-rose-700 dark:bg-indigo-900/40 dark:hover:bg-rose-950 dark:text-indigo-300 dark:hover:text-rose-300 transition-colors btn-interaction"
+                      title="批量终止该组全部进程"
+                    >
+                      全部终止
+                    </button>
+                    <button
+                      @click="handleKillGroup(item, true)"
+                      class="px-2 py-1 rounded text-[11px] font-medium bg-rose-500/10 hover:bg-rose-500 text-rose-600 hover:text-white dark:bg-rose-500/20 dark:hover:bg-rose-600 dark:text-rose-400 dark:hover:text-white transition-colors btn-interaction"
+                      title="批量强杀该组全部进程"
+                    >
+                      全部 -9
+                    </button>
+                  </div>
+                </td>
+              </tr>
+
+              <!-- Case A2: Expanded Sub-Rows of Group -->
+              <template v-if="item.isGroup && expandedGroups[item.name]">
+                <tr 
+                  v-for="sub in item.items" 
+                  :key="sub.pid"
+                  class="bg-neutral-50/50 dark:bg-neutral-900/40 border-l-2 border-indigo-300 dark:border-indigo-800/80 hover:bg-neutral-100/60 dark:hover:bg-neutral-800/50 transition-colors"
                 >
-                  {{ p.cpuPercent ? p.cpuPercent.toFixed(1) + '%' : '0.0%' }}
-                </span>
-              </td>
+                  <!-- Sub PID -->
+                  <td class="py-2 px-4 pl-8 font-bold text-neutral-700 dark:text-neutral-300 text-[11px]">
+                    <button
+                      @click="openInspect(sub.pid)"
+                      class="hover:text-emerald-500 hover:underline flex items-center gap-1"
+                    >
+                      <span>↳ {{ sub.pid }}</span>
+                    </button>
+                  </td>
 
-              <td class="py-3 px-4 text-neutral-700 dark:text-neutral-300 font-semibold">
-                {{ p.memoryMb ? p.memoryMb.toFixed(1) + ' MB' : '-' }}
-              </td>
+                  <!-- Sub Name -->
+                  <td class="py-2 px-4 text-neutral-600 dark:text-neutral-400 text-[11px] font-sans">
+                    <span class="truncate max-w-[160px]">{{ sub.name }}</span>
+                  </td>
 
-              <td class="py-3 px-4 max-w-[280px]">
-                <div class="truncate text-[11px] text-neutral-400 font-mono" :title="p.cmdline">
-                  {{ p.cmdline || p.name }}
-                </div>
-              </td>
+                  <!-- Sub User -->
+                  <td class="py-2 px-4 text-neutral-400 text-[10px] font-sans">
+                    {{ sub.username || 'root' }}
+                  </td>
 
-              <td class="py-3 px-4 text-right font-sans">
-                <div class="flex items-center justify-end gap-1.5">
-                  <button
-                    @click="handleKill(p.pid, false)"
-                    class="px-2 py-1 rounded text-[11px] font-medium bg-neutral-100 hover:bg-rose-100 text-neutral-700 hover:text-rose-700 dark:bg-neutral-800 dark:hover:bg-rose-950 dark:text-neutral-300 dark:hover:text-rose-300 transition-colors btn-interaction"
+                  <!-- Sub CPU -->
+                  <td class="py-2 px-4 text-[11px]">
+                    {{ sub.cpuPercent ? sub.cpuPercent.toFixed(1) + '%' : '0.0%' }}
+                  </td>
+
+                  <!-- Sub Memory -->
+                  <td class="py-2 px-4 text-[11px]">
+                    {{ sub.memoryMb ? sub.memoryMb.toFixed(1) + ' MB' : '-' }}
+                  </td>
+
+                  <!-- Sub Command -->
+                  <td class="py-2 px-4 max-w-[260px]">
+                    <div class="truncate text-[10px] text-neutral-400 font-mono" :title="sub.cmdline">
+                      {{ sub.cmdline || sub.name }}
+                    </div>
+                  </td>
+
+                  <!-- Sub Action -->
+                  <td class="py-2 px-4 text-right font-sans">
+                    <div class="flex items-center justify-end gap-1">
+                      <button
+                        @click="handleKill(sub.pid, false)"
+                        class="px-1.5 py-0.5 rounded text-[10px] bg-neutral-200 dark:bg-neutral-800 hover:bg-rose-100 dark:hover:bg-rose-950 text-neutral-700 dark:text-neutral-300 hover:text-rose-700 transition-colors"
+                      >
+                        终止
+                      </button>
+                      <button
+                        @click="handleKill(sub.pid, true)"
+                        class="px-1.5 py-0.5 rounded text-[10px] bg-rose-500/10 hover:bg-rose-500 text-rose-600 hover:text-white transition-colors"
+                      >
+                        -9
+                      </button>
+                    </div>
+                  </td>
+                </tr>
+              </template>
+
+              <!-- Case B: Standard Single Process Row -->
+              <tr 
+                v-if="!item.isGroup"
+                class="hover:bg-neutral-50/80 dark:hover:bg-neutral-800/30 transition-colors group"
+              >
+                <!-- PID -->
+                <td class="py-3 px-4 font-bold text-neutral-700 dark:text-neutral-300">
+                  <button 
+                    @click="openInspect(item.pid)"
+                    class="hover:text-emerald-500 hover:underline"
+                    title="查看进程详情"
                   >
-                    终止
+                    {{ item.pid }}
                   </button>
-                  <button
-                    @click="handleKill(p.pid, true)"
-                    class="px-2 py-1 rounded text-[11px] font-medium bg-rose-500/10 hover:bg-rose-500 text-rose-600 hover:text-white dark:bg-rose-500/20 dark:hover:bg-rose-600 dark:text-rose-400 dark:hover:text-white transition-colors btn-interaction"
+                </td>
+
+                <!-- Name -->
+                <td class="py-3 px-4 font-sans">
+                  <div 
+                    @click="openInspect(item.pid)"
+                    class="font-semibold text-neutral-900 dark:text-white truncate max-w-[180px] cursor-pointer hover:text-emerald-500 transition-colors"
+                    :title="item.cmdline"
                   >
-                    -9
-                  </button>
-                </div>
-              </td>
-            </tr>
+                    {{ item.name }}
+                  </div>
+                </td>
+
+                <!-- User -->
+                <td class="py-3 px-4 text-neutral-500 dark:text-neutral-400 text-[11px] font-sans">
+                  {{ item.username || 'root' }}
+                </td>
+
+                <!-- CPU% -->
+                <td class="py-3 px-4">
+                  <span 
+                    class="font-semibold"
+                    :class="item.cpuPercent > 50 ? 'text-rose-500' : item.cpuPercent > 10 ? 'text-amber-500' : 'text-neutral-700 dark:text-neutral-300'"
+                  >
+                    {{ item.cpuPercent ? item.cpuPercent.toFixed(1) + '%' : '0.0%' }}
+                  </span>
+                </td>
+
+                <!-- Memory -->
+                <td class="py-3 px-4 text-neutral-700 dark:text-neutral-300 font-semibold">
+                  {{ item.memoryMb ? item.memoryMb.toFixed(1) + ' MB' : '-' }}
+                </td>
+
+                <!-- Bound Ports & Command Line -->
+                <td class="py-3 px-4 max-w-[280px]">
+                  <div class="flex items-center gap-1.5 flex-wrap mb-1">
+                    <button
+                      v-for="pt in item.ports"
+                      :key="pt"
+                      @click="jumpToPort(pt)"
+                      class="px-1.5 py-0.5 rounded bg-blue-500/10 hover:bg-blue-500/20 text-blue-600 dark:text-blue-400 border border-blue-500/30 text-[10px] font-bold font-mono transition-colors"
+                      title="点击在端口管理中定位"
+                    >
+                      :{{ pt }}
+                    </button>
+                  </div>
+                  <div class="truncate text-[11px] text-neutral-400 font-mono" :title="item.cmdline">
+                    {{ item.cmdline || item.name }}
+                  </div>
+                </td>
+
+                <!-- Actions -->
+                <td class="py-3 px-4 text-right font-sans">
+                  <div class="flex items-center justify-end gap-1.5">
+                    <button
+                      @click="handleKill(item.pid, false)"
+                      class="px-2 py-1 rounded text-[11px] font-medium bg-neutral-100 hover:bg-rose-100 text-neutral-700 hover:text-rose-700 dark:bg-neutral-800 dark:hover:bg-rose-950 dark:text-neutral-300 dark:hover:text-rose-300 transition-colors btn-interaction"
+                    >
+                      终止
+                    </button>
+                    <button
+                      @click="handleKill(item.pid, true)"
+                      class="px-2 py-1 rounded text-[11px] font-medium bg-rose-500/10 hover:bg-rose-500 text-rose-600 hover:text-white dark:bg-rose-500/20 dark:hover:bg-rose-600 dark:text-rose-400 dark:hover:text-white transition-colors btn-interaction"
+                    >
+                      -9
+                    </button>
+                  </div>
+                </td>
+              </tr>
+            </template>
           </tbody>
         </table>
       </div>
     </div>
+
+    <!-- Process Detail Inspector Drawer -->
+    <ProcessInspectDrawer 
+      :isOpen="isInspectOpen"
+      :pid="inspectPid"
+      @close="isInspectOpen = false"
+      @notify="(n) => emit('notify', n)"
+      @killed="refreshCurrent"
+      @jumpToPort="jumpToPort"
+    />
 
   </div>
 </template>
