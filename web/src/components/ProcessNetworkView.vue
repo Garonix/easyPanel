@@ -535,7 +535,7 @@ onMounted(() => {
               <!-- Case A: Grouped Ports Header Row -->
               <tr 
                 v-if="item.isGroup"
-                class="bg-indigo-50/40 dark:bg-indigo-950/20 border-l-4 border-indigo-500 hover:bg-indigo-50/70 dark:hover:bg-indigo-950/40 transition-colors"
+                class="bg-neutral-50/70 dark:bg-neutral-900/50 hover:bg-neutral-100/70 dark:hover:bg-neutral-800/50 transition-colors"
               >
                 <!-- Group Ports Count -->
                 <td class="py-3 px-4 font-sans whitespace-nowrap">
@@ -567,9 +567,6 @@ onMounted(() => {
                     class="cursor-pointer flex items-center gap-2 group/title select-none"
                   >
                     <span class="font-bold text-neutral-900 dark:text-white group-hover/title:underline truncate max-w-[200px]">{{ item.processName }}</span>
-                    <span class="px-1.5 py-0.2 rounded text-[10px] font-mono bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 border border-indigo-500/20 whitespace-nowrap">
-                      折叠组
-                    </span>
                   </div>
                 </td>
 
@@ -610,7 +607,7 @@ onMounted(() => {
                 <tr 
                   v-for="sub in item.items" 
                   :key="`${sub.protocol}-${sub.localIp}-${sub.port}`"
-                  class="bg-neutral-50/50 dark:bg-neutral-900/40 border-l-2 border-indigo-300 dark:border-indigo-800/80 hover:bg-neutral-100/60 dark:hover:bg-neutral-800/50 transition-colors"
+                  class="bg-neutral-50/40 dark:bg-neutral-950/30 hover:bg-neutral-100/50 dark:hover:bg-neutral-800/30 transition-colors"
                 >
                   <!-- Sub Port -->
                   <td class="py-2.5 px-4 pl-8 font-bold text-neutral-900 dark:text-white text-xs whitespace-nowrap">
@@ -832,7 +829,7 @@ onMounted(() => {
               <!-- Case A: Group Header Row (Distinct Group Styling) -->
               <tr 
                 v-if="item.isGroup"
-                class="bg-indigo-50/40 dark:bg-indigo-950/20 border-l-4 border-indigo-500 hover:bg-indigo-50/70 dark:hover:bg-indigo-950/40 transition-colors"
+                class="bg-neutral-50/70 dark:bg-neutral-900/50 hover:bg-neutral-100/70 dark:hover:bg-neutral-800/50 transition-colors"
               >
                 <!-- PID: Group Count Badge -->
                 <td class="py-3 px-4 font-sans whitespace-nowrap">
@@ -852,9 +849,6 @@ onMounted(() => {
                     class="font-bold text-neutral-900 dark:text-white cursor-pointer hover:underline flex items-center gap-2"
                   >
                     <span>{{ item.name }}</span>
-                    <span class="px-1.5 py-0.2 rounded text-[10px] font-mono bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 border border-indigo-500/20">
-                      折叠组
-                    </span>
                   </div>
                 </td>
 
@@ -913,7 +907,7 @@ onMounted(() => {
                 <tr 
                   v-for="sub in item.items" 
                   :key="sub.pid"
-                  class="bg-neutral-50/50 dark:bg-neutral-900/40 border-l-2 border-indigo-300 dark:border-indigo-800/80 hover:bg-neutral-100/60 dark:hover:bg-neutral-800/50 transition-colors"
+                  class="bg-neutral-50/40 dark:bg-neutral-950/30 hover:bg-neutral-100/50 dark:hover:bg-neutral-800/30 transition-colors"
                 >
                   <!-- Sub PID -->
                   <td class="py-2 px-4 pl-8 font-bold text-neutral-700 dark:text-neutral-300 text-[11px] whitespace-nowrap">
