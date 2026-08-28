@@ -20,6 +20,8 @@ type PortInfo struct {
 	Username    string  `json:"username"`
 	MemoryMB    float64 `json:"memoryMb"`
 	CPUPercent  float64 `json:"cpuPercent"`
+	IsWeb       bool    `json:"isWeb"`
+	ServiceType string  `json:"serviceType"` // "web", "api", "db", "proxy", "tcp", "udp"
 }
 
 func GetListeningPorts() ([]PortInfo, error) {
@@ -98,6 +100,8 @@ func GetListeningPorts() ([]PortInfo, error) {
 				}
 			}
 		}
+
+		pInfo.IsWeb, pInfo.ServiceType = ProbePortService(conn.Laddr.Port, proto, pInfo.ProcessName+" "+pInfo.Cmdline)
 
 		ports = append(ports, pInfo)
 	}

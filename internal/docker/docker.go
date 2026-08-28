@@ -16,6 +16,8 @@ import (
 
 	"github.com/docker/docker/api/types/container"
 	"github.com/docker/docker/client"
+
+	"finalpanel/internal/collector"
 )
 
 var (
@@ -90,6 +92,8 @@ type PortMapping struct {
 	PrivatePort uint16 `json:"privatePort"`
 	PublicPort  uint16 `json:"publicPort"`
 	Type        string `json:"type"`
+	IsWeb       bool   `json:"isWeb"`
+	ServiceType string `json:"serviceType"` // "web", "api", "db", "proxy", "tcp", "udp"
 }
 
 type ComposeStack struct {
@@ -186,11 +190,14 @@ func (m *DockerManager) GetOverview() (*DockerOverview, error) {
 
 		var portMaps []PortMapping
 		for _, p := range c.Ports {
+			isWeb, sType := collector.ProbePortService(uint32(p.PublicPort), p.Type, c.Image+" "+name)
 			portMaps = append(portMaps, PortMapping{
 				IP:          p.IP,
 				PrivatePort: p.PrivatePort,
 				PublicPort:  p.PublicPort,
 				Type:        p.Type,
+				IsWeb:       isWeb,
+				ServiceType: sType,
 			})
 		}
 
@@ -381,9 +388,12 @@ func parseComposeHostPorts(filePath string) []PortMapping {
 					if len(m) >= 3 && m[2] != "" {
 						proto = m[2]
 					}
+					isWeb, sType := collector.ProbePortService(uint32(portU16), proto, filePath)
 					res = append(res, PortMapping{
-						PublicPort: portU16,
-						Type:       proto,
+						PublicPort:  portU16,
+						Type:        proto,
+						IsWeb:       isWeb,
+						ServiceType: sType,
 					})
 				}
 			}

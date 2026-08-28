@@ -22,6 +22,10 @@ import {
   FolderCog,
   Folder,
   Plus,
+  Globe,
+  Zap,
+  Database,
+  Radio,
   X,
   Terminal as TerminalIcon
 } from 'lucide-vue-next'
@@ -108,10 +112,18 @@ const sortedStacks = computed(() => {
   })
 })
 
-function openPortUrl(port) {
+function openPortUrl(port, serviceType = 'web') {
   if (!port) return
   const host = window.location.hostname || '127.0.0.1'
   const url = `http://${host}:${port}`
+  
+  if (serviceType === 'tcp' || serviceType === 'db' || serviceType === 'udp' || serviceType === 'proxy') {
+    emit('notify', {
+      message: `端口 ${port} 为后端通讯/数据端口 (${serviceType.toUpperCase()})，正在尝试在新标签页打开 ${url}`,
+      type: 'info'
+    })
+  }
+  
   window.open(url, '_blank', 'noopener,noreferrer')
 }
 
@@ -150,31 +162,60 @@ function handleDocumentClick(e) {
   }
 }
 
-function getStackPorts(stack) {
+function getStackPortDetails(stack) {
   if (!stack || !stack.containers) return []
-  const hostPorts = new Set()
+  const map = new Map()
 
   for (const c of stack.containers) {
     if (c.ports && Array.isArray(c.ports)) {
       for (const p of c.ports) {
         if (p.publicPort) {
-          hostPorts.add(p.publicPort)
+          const prev = map.get(p.publicPort)
+          const isWeb = Boolean(p.isWeb)
+          const sType = p.serviceType || (isWeb ? 'web' : 'tcp')
+          if (!prev || (!prev.isWeb && isWeb)) {
+            map.set(p.publicPort, {
+              port: p.publicPort,
+              isWeb: isWeb,
+              serviceType: sType
+            })
+          }
         }
       }
     }
   }
-  return Array.from(hostPorts).sort((a, b) => a - b)
+
+  // Priority: Web (1) > API (2) > Proxy (3) > DB (4) > TCP (5) > UDP (6)
+  const priority = { web: 1, api: 2, proxy: 3, db: 4, tcp: 5, udp: 6 }
+  return Array.from(map.values()).sort((a, b) => {
+    const pa = priority[a.serviceType] || 5
+    const pb = priority[b.serviceType] || 5
+    if (pa !== pb) return pa - pb
+    return a.port - b.port
+  })
 }
 
-function getHostPorts(c) {
+function getContainerPortDetails(c) {
   if (!c || !c.ports || !Array.isArray(c.ports)) return []
-  const pts = new Set()
+  const map = new Map()
   for (const p of c.ports) {
     if (p.publicPort) {
-      pts.add(p.publicPort)
+      if (!map.has(p.publicPort)) {
+        map.set(p.publicPort, {
+          port: p.publicPort,
+          isWeb: Boolean(p.isWeb),
+          serviceType: p.serviceType || (p.isWeb ? 'web' : 'tcp')
+        })
+      }
     }
   }
-  return Array.from(pts).sort((a, b) => a - b)
+  const priority = { web: 1, api: 2, proxy: 3, db: 4, tcp: 5, udp: 6 }
+  return Array.from(map.values()).sort((a, b) => {
+    const pa = priority[a.serviceType] || 5
+    const pb = priority[b.serviceType] || 5
+    if (pa !== pb) return pa - pb
+    return a.port - b.port
+  })
 }
 
 async function handleContainerAction(container, action) {
@@ -398,18 +439,56 @@ onUnmounted(() => {
             </div>
           </div>
 
-          <!-- Column 2: Host Ports (Clickable to open URL) -->
+          <!-- Column 2: Host Ports (Differentiated WebUI vs API vs Communication) -->
           <div class="flex items-center gap-1.5 flex-wrap min-w-0">
-            <template v-if="getStackPorts(stack).length > 0">
+            <template v-if="getStackPortDetails(stack).length > 0">
               <button 
-                v-for="pt in getStackPorts(stack)" 
-                :key="pt"
-                @click.stop="openPortUrl(pt)"
-                class="group/pt inline-flex items-center gap-1 px-2 py-0.5 rounded bg-blue-500/10 dark:bg-blue-500/15 text-blue-600 dark:text-blue-400 border border-blue-500/25 font-mono text-[11px] font-bold whitespace-nowrap hover:bg-blue-500/20 dark:hover:bg-blue-500/30 hover:border-blue-500/50 transition-all cursor-pointer"
-                title="在浏览器新标签页打开"
+                v-for="pt in getStackPortDetails(stack)" 
+                :key="pt.port"
+                @click.stop="openPortUrl(pt.port, pt.serviceType)"
+                class="group/pt inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md font-mono text-[11px] font-bold whitespace-nowrap transition-all cursor-pointer"
+                :class="[
+                  pt.serviceType === 'web'
+                    ? 'bg-blue-500/15 text-blue-600 dark:text-blue-400 border border-blue-500/30 hover:bg-blue-500/25 shadow-sm shadow-blue-500/10'
+                    : pt.serviceType === 'api'
+                      ? 'bg-indigo-500/15 text-indigo-600 dark:text-indigo-400 border border-indigo-500/25 hover:bg-indigo-500/25'
+                      : pt.serviceType === 'db'
+                        ? 'bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/25 hover:bg-amber-500/20 opacity-80 hover:opacity-100'
+                        : 'bg-neutral-100 dark:bg-neutral-800 text-neutral-500 dark:text-neutral-400 border border-neutral-200 dark:border-neutral-700/60 hover:bg-neutral-200/80 dark:hover:bg-neutral-700/80 opacity-75 hover:opacity-100'
+                ]"
+                :title="pt.serviceType === 'web'
+                  ? `Web UI 网页界面 · 点击在新标签页打开` 
+                  : pt.serviceType === 'api'
+                    ? `HTTP API 服务 · 点击在新标签页打开`
+                    : pt.serviceType === 'db'
+                      ? `数据库通讯端口 (${pt.port})`
+                      : `后端通讯端口 (${pt.port})`"
               >
-                <span>{{ pt }}</span>
-                <ExternalLink class="w-2.5 h-2.5 opacity-40 group-hover/pt:opacity-100 transition-opacity flex-shrink-0" />
+                <!-- Icon -->
+                <Globe v-if="pt.serviceType === 'web'" class="w-3 h-3 text-blue-500 flex-shrink-0" />
+                <Zap v-else-if="pt.serviceType === 'api'" class="w-3 h-3 text-indigo-500 flex-shrink-0" />
+                <Database v-else-if="pt.serviceType === 'db'" class="w-2.5 h-2.5 text-amber-500 flex-shrink-0" />
+                <Radio v-else class="w-2.5 h-2.5 text-neutral-400 flex-shrink-0" />
+
+                <span>{{ pt.port }}</span>
+
+                <!-- Type label -->
+                <span 
+                  class="text-[9px] font-sans font-semibold px-1 py-0.2 rounded"
+                  :class="[
+                    pt.serviceType === 'web'
+                      ? 'bg-blue-500/20 text-blue-700 dark:text-blue-300'
+                      : pt.serviceType === 'api'
+                        ? 'bg-indigo-500/20 text-indigo-700 dark:text-indigo-300'
+                        : pt.serviceType === 'db'
+                          ? 'bg-amber-500/20 text-amber-700 dark:text-amber-300'
+                          : 'bg-neutral-200/60 dark:bg-neutral-700/60 text-neutral-500 dark:text-neutral-400'
+                  ]"
+                >
+                  {{ pt.serviceType === 'web' ? 'Web' : pt.serviceType === 'api' ? 'API' : pt.serviceType === 'db' ? 'DB' : '通讯' }}
+                </span>
+
+                <ExternalLink v-if="pt.serviceType === 'web' || pt.serviceType === 'api'" class="w-2.5 h-2.5 opacity-40 group-hover/pt:opacity-100 transition-opacity flex-shrink-0" />
               </button>
             </template>
             <span v-else class="text-[11px] text-neutral-400 font-mono italic">
@@ -525,16 +604,33 @@ onUnmounted(() => {
 
                 <!-- Ports -->
                 <td class="py-3 px-4 text-[11px] whitespace-nowrap">
-                  <div v-if="getHostPorts(c).length > 0" class="flex flex-wrap gap-1">
+                  <div v-if="getContainerPortDetails(c).length > 0" class="flex flex-wrap gap-1.5">
                     <button 
-                      v-for="pt in getHostPorts(c)" 
-                      :key="pt"
-                      @click.stop="openPortUrl(pt)"
-                      class="group/cpt inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-blue-500/10 dark:bg-blue-500/15 text-blue-600 dark:text-blue-400 border border-blue-500/25 font-mono text-[10px] font-bold hover:bg-blue-500/20 dark:hover:bg-blue-500/30 hover:border-blue-500/50 transition-all cursor-pointer"
-                      title="在浏览器新标签页打开"
+                      v-for="pt in getContainerPortDetails(c)" 
+                      :key="pt.port"
+                      @click.stop="openPortUrl(pt.port, pt.serviceType)"
+                      class="group/cpt inline-flex items-center gap-1 px-1.5 py-0.5 rounded font-mono text-[10px] font-bold transition-all cursor-pointer"
+                      :class="[
+                        pt.serviceType === 'web'
+                          ? 'bg-blue-500/15 text-blue-600 dark:text-blue-400 border border-blue-500/30 hover:bg-blue-500/25'
+                          : pt.serviceType === 'api'
+                            ? 'bg-indigo-500/15 text-indigo-600 dark:text-indigo-400 border border-indigo-500/25 hover:bg-indigo-500/25'
+                            : pt.serviceType === 'db'
+                              ? 'bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/25 hover:bg-amber-500/20 opacity-80 hover:opacity-100'
+                              : 'bg-neutral-100 dark:bg-neutral-800 text-neutral-500 dark:text-neutral-400 border border-neutral-200 dark:border-neutral-700/60 opacity-75 hover:opacity-100'
+                      ]"
+                      :title="pt.serviceType === 'web' 
+                        ? 'Web UI 网页界面 · 点击在新标签页打开' 
+                        : pt.serviceType === 'api' 
+                          ? 'HTTP API 服务 · 点击在新标签页打开' 
+                          : `通讯端口 · ${pt.port}`"
                     >
-                      <span>{{ pt }}</span>
-                      <ExternalLink class="w-2 h-2 opacity-40 group-hover/cpt:opacity-100 transition-opacity flex-shrink-0" />
+                      <Globe v-if="pt.serviceType === 'web'" class="w-2.5 h-2.5 text-blue-500 flex-shrink-0" />
+                      <Zap v-else-if="pt.serviceType === 'api'" class="w-2.5 h-2.5 text-indigo-500 flex-shrink-0" />
+                      <Database v-else-if="pt.serviceType === 'db'" class="w-2.5 h-2.5 text-amber-500 flex-shrink-0" />
+                      <Radio v-else class="w-2.5 h-2.5 text-neutral-400 flex-shrink-0" />
+                      <span>{{ pt.port }}</span>
+                      <ExternalLink v-if="pt.serviceType === 'web' || pt.serviceType === 'api'" class="w-2 h-2 opacity-40 group-hover/cpt:opacity-100 transition-opacity flex-shrink-0" />
                     </button>
                   </div>
                   <span v-else class="text-neutral-400">-</span>
@@ -650,16 +746,33 @@ onUnmounted(() => {
 
                 <!-- Ports -->
                 <td class="py-3 px-4 text-[11px] whitespace-nowrap">
-                  <div v-if="getHostPorts(c).length > 0" class="flex flex-wrap gap-1">
+                  <div v-if="getContainerPortDetails(c).length > 0" class="flex flex-wrap gap-1.5">
                     <button 
-                      v-for="pt in getHostPorts(c)" 
-                      :key="pt"
-                      @click.stop="openPortUrl(pt)"
-                      class="group/spt inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-blue-500/10 dark:bg-blue-500/15 text-blue-600 dark:text-blue-400 border border-blue-500/25 font-mono text-[10px] font-bold hover:bg-blue-500/20 dark:hover:bg-blue-500/30 hover:border-blue-500/50 transition-all cursor-pointer"
-                      title="在浏览器新标签页打开"
+                      v-for="pt in getContainerPortDetails(c)" 
+                      :key="pt.port"
+                      @click.stop="openPortUrl(pt.port, pt.serviceType)"
+                      class="group/spt inline-flex items-center gap-1 px-1.5 py-0.5 rounded font-mono text-[10px] font-bold transition-all cursor-pointer"
+                      :class="[
+                        pt.serviceType === 'web'
+                          ? 'bg-blue-500/15 text-blue-600 dark:text-blue-400 border border-blue-500/30 hover:bg-blue-500/25'
+                          : pt.serviceType === 'api'
+                            ? 'bg-indigo-500/15 text-indigo-600 dark:text-indigo-400 border border-indigo-500/25 hover:bg-indigo-500/25'
+                            : pt.serviceType === 'db'
+                              ? 'bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/25 hover:bg-amber-500/20 opacity-80 hover:opacity-100'
+                              : 'bg-neutral-100 dark:bg-neutral-800 text-neutral-500 dark:text-neutral-400 border border-neutral-200 dark:border-neutral-700/60 opacity-75 hover:opacity-100'
+                      ]"
+                      :title="pt.serviceType === 'web' 
+                        ? 'Web UI 网页界面 · 点击在新标签页打开' 
+                        : pt.serviceType === 'api' 
+                          ? 'HTTP API 服务 · 点击在新标签页打开' 
+                          : `通讯端口 · ${pt.port}`"
                     >
-                      <span>{{ pt }}</span>
-                      <ExternalLink class="w-2 h-2 opacity-40 group-hover/spt:opacity-100 transition-opacity flex-shrink-0" />
+                      <Globe v-if="pt.serviceType === 'web'" class="w-2.5 h-2.5 text-blue-500 flex-shrink-0" />
+                      <Zap v-else-if="pt.serviceType === 'api'" class="w-2.5 h-2.5 text-indigo-500 flex-shrink-0" />
+                      <Database v-else-if="pt.serviceType === 'db'" class="w-2.5 h-2.5 text-amber-500 flex-shrink-0" />
+                      <Radio v-else class="w-2.5 h-2.5 text-neutral-400 flex-shrink-0" />
+                      <span>{{ pt.port }}</span>
+                      <ExternalLink v-if="pt.serviceType === 'web' || pt.serviceType === 'api'" class="w-2 h-2 opacity-40 group-hover/spt:opacity-100 transition-opacity flex-shrink-0" />
                     </button>
                   </div>
                   <span v-else class="text-neutral-400">-</span>

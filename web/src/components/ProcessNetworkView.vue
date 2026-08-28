@@ -13,9 +13,11 @@ import {
   ChevronRight,
   ArrowUpDown,
   ArrowUp,
-  ArrowDown,
   ExternalLink,
   Zap,
+  Globe,
+  Database,
+  Radio,
   Info,
   FolderTree
 } from 'lucide-vue-next'
@@ -24,6 +26,19 @@ import PortFinder from './PortFinder.vue'
 import ProcessInspectDrawer from './ProcessInspectDrawer.vue'
 
 const emit = defineEmits(['notify'])
+
+function openPortUrl(port, serviceType = 'web') {
+  if (!port) return
+  const host = window.location.hostname || '127.0.0.1'
+  const url = `http://${host}:${port}`
+  if (serviceType === 'tcp' || serviceType === 'db' || serviceType === 'udp' || serviceType === 'proxy') {
+    emit('notify', {
+      message: `端口 ${port} 为后端通讯/数据端口 (${serviceType.toUpperCase()})，正在尝试在浏览器中打开 ${url}`,
+      type: 'info'
+    })
+  }
+  window.open(url, '_blank', 'noopener,noreferrer')
+}
 
 const currentSubTab = ref('ports') // 'ports' | 'processes'
 
@@ -610,8 +625,41 @@ onMounted(() => {
                   class="bg-neutral-50/40 dark:bg-neutral-950/30 hover:bg-neutral-100/50 dark:hover:bg-neutral-800/30 transition-colors"
                 >
                   <!-- Sub Port -->
-                  <td class="py-2.5 px-4 pl-8 font-bold text-neutral-900 dark:text-white text-xs whitespace-nowrap">
-                    {{ sub.port }}
+                  <td class="py-2.5 px-4 pl-8 whitespace-nowrap">
+                    <div class="flex items-center gap-1.5">
+                      <button 
+                        @click.stop="openPortUrl(sub.port, sub.serviceType)"
+                        class="inline-flex items-center gap-1 font-mono font-bold text-xs hover:underline cursor-pointer group/sp"
+                        :class="[
+                          sub.serviceType === 'web'
+                            ? 'text-blue-600 dark:text-blue-400'
+                            : sub.serviceType === 'api'
+                              ? 'text-indigo-600 dark:text-indigo-400'
+                              : 'text-neutral-900 dark:text-white'
+                        ]"
+                        :title="sub.serviceType === 'web' ? 'Web UI 网页界面 · 点击在新标签页打开' : sub.serviceType === 'api' ? 'HTTP API 服务 · 点击在浏览器打开' : `端口 ${sub.port}`"
+                      >
+                        <Globe v-if="sub.serviceType === 'web'" class="w-3 h-3 text-blue-500" />
+                        <Zap v-else-if="sub.serviceType === 'api'" class="w-3 h-3 text-indigo-500" />
+                        <Database v-else-if="sub.serviceType === 'db'" class="w-2.5 h-2.5 text-amber-500" />
+                        <span>{{ sub.port }}</span>
+                        <ExternalLink v-if="sub.serviceType === 'web' || sub.serviceType === 'api'" class="w-2.5 h-2.5 opacity-0 group-hover/sp:opacity-100 transition-opacity" />
+                      </button>
+
+                      <span 
+                        v-if="sub.serviceType && sub.serviceType !== 'tcp' && sub.serviceType !== 'udp'"
+                        class="px-1 py-0.2 rounded text-[9px] font-sans font-semibold uppercase"
+                        :class="[
+                          sub.serviceType === 'web'
+                            ? 'bg-blue-500/10 text-blue-600 dark:text-blue-400 border border-blue-500/20'
+                            : sub.serviceType === 'api'
+                              ? 'bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 border border-indigo-500/20'
+                              : 'bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20'
+                        ]"
+                      >
+                        {{ sub.serviceType === 'web' ? 'Web' : sub.serviceType === 'api' ? 'API' : sub.serviceType }}
+                      </span>
+                    </div>
                   </td>
 
                   <!-- Sub Protocol -->
@@ -673,8 +721,41 @@ onMounted(() => {
                 class="hover:bg-neutral-50/80 dark:hover:bg-neutral-800/30 transition-colors group"
               >
                 <!-- Port -->
-                <td class="py-3 px-4 font-bold text-sm text-neutral-900 dark:text-white whitespace-nowrap">
-                  {{ item.port }}
+                <td class="py-3 px-4 whitespace-nowrap">
+                  <div class="flex items-center gap-1.5">
+                    <button 
+                      @click.stop="openPortUrl(item.port, item.serviceType)"
+                      class="inline-flex items-center gap-1.5 font-mono font-bold text-sm hover:underline cursor-pointer group/p"
+                      :class="[
+                        item.serviceType === 'web'
+                          ? 'text-blue-600 dark:text-blue-400'
+                          : item.serviceType === 'api'
+                            ? 'text-indigo-600 dark:text-indigo-400'
+                            : 'text-neutral-900 dark:text-white'
+                      ]"
+                      :title="item.serviceType === 'web' ? 'Web UI 网页界面 · 点击在新标签页打开' : item.serviceType === 'api' ? 'HTTP API 服务 · 点击在浏览器打开' : `端口 ${item.port}`"
+                    >
+                      <Globe v-if="item.serviceType === 'web'" class="w-3.5 h-3.5 text-blue-500" />
+                      <Zap v-else-if="item.serviceType === 'api'" class="w-3.5 h-3.5 text-indigo-500" />
+                      <Database v-else-if="item.serviceType === 'db'" class="w-3 h-3 text-amber-500" />
+                      <span>{{ item.port }}</span>
+                      <ExternalLink v-if="item.serviceType === 'web' || item.serviceType === 'api'" class="w-3 h-3 opacity-0 group-hover/p:opacity-100 transition-opacity" />
+                    </button>
+
+                    <span 
+                      v-if="item.serviceType && item.serviceType !== 'tcp' && item.serviceType !== 'udp'"
+                      class="px-1.5 py-0.5 rounded text-[10px] font-sans font-semibold uppercase"
+                      :class="[
+                        item.serviceType === 'web'
+                          ? 'bg-blue-500/10 text-blue-600 dark:text-blue-400 border border-blue-500/20'
+                          : item.serviceType === 'api'
+                            ? 'bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 border border-indigo-500/20'
+                            : 'bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20'
+                      ]"
+                    >
+                      {{ item.serviceType === 'web' ? 'Web UI' : item.serviceType === 'api' ? 'API' : item.serviceType }}
+                    </span>
+                  </div>
                 </td>
 
                 <!-- Protocol -->
