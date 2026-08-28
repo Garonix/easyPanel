@@ -5,13 +5,14 @@ import Navbar from './components/Navbar.vue'
 import Dashboard from './components/Dashboard.vue'
 import ProcessNetworkView from './components/ProcessNetworkView.vue'
 import DockerView from './components/DockerView.vue'
+import MatrixView from './components/MatrixView.vue'
 import TerminalSidebar from './components/TerminalSidebar.vue'
 import LogDrawer from './components/LogDrawer.vue'
 import ExecModal from './components/ExecModal.vue'
 import Toast from './components/Toast.vue'
 import { listenSystemStream, fetchOverview } from './api/client'
 
-// Tabs: 3 core tabs
+// Tabs: 4 core tabs
 const currentTab = ref('dashboard')
 
 // Left Sidebar Terminal State - Default Hidden
@@ -109,6 +110,7 @@ function handleKeydown(e) {
   if (e.key === '1') currentTab.value = 'dashboard'
   if (e.key === '2') currentTab.value = 'process-network'
   if (e.key === '3') currentTab.value = 'docker'
+  if (e.key === '4') currentTab.value = 'matrix'
   if (e.key === '`' || e.key === '~') {
     e.preventDefault()
     toggleTerminal()
@@ -215,6 +217,11 @@ onUnmounted(() => {
               @viewLogs="openLogs"
               @viewExec="openExec"
             />
+
+            <MatrixView 
+              v-else-if="currentTab === 'matrix'" 
+              @notify="showNotification"
+            />
           </Transition>
         </div>
       </main>
@@ -222,8 +229,8 @@ onUnmounted(() => {
       <!-- Footer at the bottom of the right pane -->
       <footer class="border-t border-neutral-200 dark:border-neutral-800/80 py-3.5 text-center text-xs text-neutral-400 font-mono flex-shrink-0 bg-white/50 dark:bg-neutral-950/50">
         <div class="max-w-7xl mx-auto px-4 flex flex-col sm:flex-row items-center justify-between gap-2">
-          <span>FinalPanel · 极简轻量本地运维面板</span>
-          <span class="text-[11px] text-neutral-400">快捷键: 1 概览 · 2 进程与端口 · 3 Docker · ` 展开收起终端</span>
+          <span>FinalPanel · 极简轻量运维面板</span>
+          <span class="text-[11px] text-neutral-400">快捷键: 1 概览 · 2 进程与端口 · 3 Docker · 4 服务器矩阵 · ` 终端</span>
         </div>
       </footer>
 
