@@ -20,6 +20,7 @@ func SetupRouter(r *gin.Engine) {
 	{
 		// System
 		api.GET("/system/overview", handleSystemOverview)
+		api.GET("/system/stats", handleSystemOverview)
 		api.GET("/system/stream", handleSystemStream)
 
 		// Ports

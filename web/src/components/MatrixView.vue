@@ -15,15 +15,10 @@ import {
   Copy, 
   Check, 
   AlertCircle, 
-  ArrowUpRight, 
   UploadCloud, 
-  DownloadCloud, 
-  FileText, 
-  Sparkles,
-  ShieldCheck,
-  Zap,
-  Globe,
   Radio,
+  Gauge,
+  Terminal as TerminalIcon,
   X
 } from 'lucide-vue-next'
 import { formatBytes } from '../api/client'
@@ -34,16 +29,14 @@ const STORAGE_KEY = 'finalpanel_matrix_servers'
 
 // Servers list in localStorage
 const servers = ref([])
-const metricsMap = ref({}) // key: server.id -> { online, latency, cpu, memory, disk, host, docker, version, loading, error, lastUpdated }
+const metricsMap = ref({}) // key: server.id -> { online, latency, cpu, memory, disk, host, docker, loading, error, lastUpdated }
 const isRefreshing = ref(false)
 let refreshTimer = null
 
 // Modals
 const showAddModal = ref(false)
 const showExportModal = ref(false)
-const showUpgradeModal = ref(false)
 const editingServer = ref(null)
-const selectedUpgradeNode = ref(null)
 
 // Form state
 const serverForm = ref({
@@ -91,7 +84,6 @@ function loadServers() {
 function saveServers() {
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(servers.value))
-    // Trigger global storage event so Navbar dropdown updates
     window.dispatchEvent(new Event('finalpanel_servers_updated'))
   } catch (e) {
     console.error('Failed to save matrix servers:', e)
@@ -114,7 +106,8 @@ async function probeServer(server) {
   const timeoutId = setTimeout(() => controller.abort(), 4000)
 
   try {
-    const statsPromise = fetch(`${targetUrl}/api/system/stats`, { 
+    // 1. Fetch system overview (CPU, Memory, Disks, Host, Load)
+    const statsPromise = fetch(`${targetUrl}/api/system/overview`, { 
       signal: controller.signal,
       headers: { 'Accept': 'application/json' }
     }).then(r => {
@@ -122,6 +115,7 @@ async function probeServer(server) {
       return r.json()
     })
 
+    // 2. Fetch Docker overview
     const dockerPromise = fetch(`${targetUrl}/api/docker/overview`, { 
       signal: controller.signal,
       headers: { 'Accept': 'application/json' }
@@ -132,17 +126,32 @@ async function probeServer(server) {
 
     const latency = Math.round(performance.now() - t0)
 
+    // CPU Percent calculation
+    let cpuPct = 0
+    if (stats.cpu && typeof stats.cpu.totalPercent === 'number') {
+      cpuPct = stats.cpu.totalPercent
+    } else if (typeof stats.cpuPercent === 'number') {
+      cpuPct = stats.cpuPercent
+    }
+
+    // Disk calculation
+    let primaryDisk = { used: 0, total: 0, usedPercent: 0 }
+    if (stats.disks && Array.isArray(stats.disks) && stats.disks.length > 0) {
+      primaryDisk = stats.disks[0]
+    } else if (stats.disk) {
+      primaryDisk = stats.disk
+    }
+
     metricsMap.value[id] = {
       online: true,
       latency,
       loading: false,
       error: null,
-      cpuPercent: stats.cpuPercent || 0,
+      cpuPercent: cpuPct,
       memory: stats.memory || {},
-      disk: stats.disk || {},
+      disk: primaryDisk,
       host: stats.host || {},
       docker: docker || { totalCount: 0, runningCount: 0, available: false },
-      version: 'v0.1.0',
       lastUpdated: new Date().toLocaleTimeString()
     }
   } catch (err) {
@@ -157,7 +166,6 @@ async function probeServer(server) {
       disk: {},
       host: {},
       docker: { totalCount: 0, runningCount: 0, available: false },
-      version: 'v0.1.0',
       lastUpdated: new Date().toLocaleTimeString()
     }
   }
@@ -256,7 +264,7 @@ async function testConnection() {
   const timeoutId = setTimeout(() => controller.abort(), 3500)
 
   try {
-    const res = await fetch(`${url}/api/system/stats`, { 
+    const res = await fetch(`${url}/api/system/overview`, { 
       signal: controller.signal,
       headers: { 'Accept': 'application/json' }
     })
@@ -267,7 +275,7 @@ async function testConnection() {
     testState.value = {
       loading: false,
       success: true,
-      message: `连接成功! 延迟: ${rtt}ms (${data.host?.hostname || 'FinalPanel 实例'})`
+      message: `连接成功! 延迟: ${rtt}ms (${data.host?.hostname || 'FinalPanel 节点'})`
     }
   } catch (err) {
     clearTimeout(timeoutId)
@@ -361,20 +369,14 @@ function handleImportJson() {
   }
 }
 
-// Upgrade Modal
-function openUpgrade(server) {
-  selectedUpgradeNode.value = server
-  showUpgradeModal.value = true
-}
-
 function formatUptime(seconds) {
   if (!seconds) return '-'
   const d = Math.floor(seconds / (3600 * 24))
   const h = Math.floor((seconds % (3600 * 24)) / 3600)
   const m = Math.floor((seconds % 3600) / 60)
-  if (d > 0) return `${d}天 ${h}小时`
-  if (h > 0) return `${h}小时 ${m}分`
-  return `${m}分钟`
+  if (d > 0) return `${d}天 ${h}时`
+  if (h > 0) return `${h}时 ${m}分`
+  return `${m}分`
 }
 
 onMounted(() => {
@@ -390,7 +392,7 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <div class="space-y-6">
+  <div class="space-y-6 font-sans">
     <!-- Top Header & Actions -->
     <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-2 border-b border-neutral-200/80 dark:border-neutral-800/80">
       <div>
@@ -400,7 +402,7 @@ onUnmounted(() => {
           </div>
           <div>
             <h1 class="text-lg font-bold text-neutral-900 dark:text-white tracking-tight">服务器矩阵</h1>
-            <p class="text-xs text-neutral-500 dark:text-neutral-400">多节点探针大屏与全局运维矩阵调度</p>
+            <p class="text-xs text-neutral-500 dark:text-neutral-400">多节点探针监控与统一运维矩阵</p>
           </div>
         </div>
       </div>
@@ -495,209 +497,255 @@ onUnmounted(() => {
       </div>
     </div>
 
-    <!-- Server Cards Matrix Grid -->
-    <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-      <div 
-        v-for="server in servers" 
-        :key="server.id"
-        class="card-base p-4 flex flex-col justify-between transition-all duration-200 hover:shadow-md hover:border-neutral-300 dark:hover:border-neutral-700"
-        :class="{ 'opacity-85 ring-1 ring-neutral-200 dark:ring-neutral-800': !metricsMap[server.id]?.online && !metricsMap[server.id]?.loading }"
-      >
-        <!-- Top Bar: Title, Local Badge, Status & Actions -->
-        <div>
-          <div class="flex items-start justify-between gap-2">
-            <div class="min-w-0">
-              <div class="flex items-center gap-2">
-                <span class="font-bold text-sm text-neutral-900 dark:text-white truncate font-sans" :title="server.name">
-                  {{ server.name }}
-                </span>
-                <span 
-                  v-if="server.isLocal"
-                  class="px-1.5 py-0.2 rounded text-[10px] font-mono font-semibold bg-neutral-100 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-400 border border-neutral-200 dark:border-neutral-700/60"
-                >
-                  本机
-                </span>
-              </div>
-              <p class="text-[11px] text-neutral-400 font-mono mt-0.5 truncate flex items-center gap-1" :title="server.url">
-                <span>{{ server.url }}</span>
-              </p>
-            </div>
-
-            <!-- Online / Offline Ping Status & Menu -->
-            <div class="flex items-center gap-1.5 flex-shrink-0">
-              <!-- Online State Indicator -->
-              <span 
-                v-if="metricsMap[server.id]?.online"
-                class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-mono font-medium bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20"
-                :title="`网络往返延迟: ${metricsMap[server.id]?.latency}ms`"
-              >
-                <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
-                <span>{{ metricsMap[server.id]?.latency }}ms</span>
-              </span>
-
-              <span 
-                v-else-if="metricsMap[server.id]?.loading"
-                class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-mono text-neutral-500 bg-neutral-100 dark:bg-neutral-800"
-              >
-                <RefreshCw class="w-2.5 h-2.5 animate-spin" />
-                <span>探测中</span>
-              </span>
-
-              <span 
-                v-else
-                class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-mono font-medium bg-rose-500/10 text-rose-600 dark:text-rose-400 border border-rose-500/20"
-                :title="metricsMap[server.id]?.error || '节点连接失败'"
-              >
-                <span class="w-1.5 h-1.5 rounded-full bg-rose-500"></span>
-                <span>离线</span>
-              </span>
-
-              <!-- Edit & Delete Buttons -->
-              <button
-                @click="openAddServerModal(server)"
-                class="p-1 rounded text-neutral-400 hover:text-neutral-700 dark:hover:text-neutral-200 hover:bg-neutral-100 dark:hover:bg-neutral-800 transition-colors"
-                title="编辑节点配置"
-              >
-                <Edit3 class="w-3.5 h-3.5" />
-              </button>
-              <button
-                v-if="!server.isLocal"
-                @click="deleteServer(server)"
-                class="p-1 rounded text-neutral-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950 transition-colors"
-                title="移除节点"
-              >
-                <Trash2 class="w-3.5 h-3.5" />
-              </button>
-            </div>
-          </div>
-
-          <!-- Remark Tag if any -->
-          <div v-if="server.remark" class="text-[11px] text-neutral-500 dark:text-neutral-400 mt-1 italic">
-            {{ server.remark }}
-          </div>
-
-          <!-- Metric Meters Section -->
-          <div class="mt-4 space-y-2.5 pt-3 border-t border-neutral-100 dark:border-neutral-800/80">
-            <!-- CPU Load Bar -->
-            <div>
-              <div class="flex items-center justify-between text-[11px] font-mono mb-1">
-                <span class="text-neutral-500 dark:text-neutral-400 flex items-center gap-1">
-                  <Cpu class="w-3 h-3 text-purple-500" />
+    <!-- Server Matrix Large List Table -->
+    <div class="card-base overflow-hidden">
+      <div class="overflow-x-auto">
+        <table class="w-full text-left text-xs border-collapse">
+          <!-- Table Header -->
+          <thead class="bg-neutral-50/80 dark:bg-neutral-950/80 text-neutral-400 font-medium border-b border-neutral-200 dark:border-neutral-800 whitespace-nowrap">
+            <tr>
+              <th class="py-3 px-4 min-w-[200px]">
+                <div class="flex items-center gap-1.5">
+                  <Server class="w-3.5 h-3.5 text-neutral-400" />
+                  <span>服务器节点</span>
+                </div>
+              </th>
+              <th class="py-3 px-4 w-28">
+                <div class="flex items-center gap-1.5">
+                  <Radio class="w-3.5 h-3.5 text-neutral-400" />
+                  <span>网络状态</span>
+                </div>
+              </th>
+              <th class="py-3 px-4 w-40">
+                <div class="flex items-center gap-1.5">
+                  <Cpu class="w-3.5 h-3.5 text-purple-500" />
                   <span>CPU 负载</span>
-                </span>
-                <span class="font-bold text-neutral-800 dark:text-neutral-200">
-                  {{ metricsMap[server.id]?.online ? `${metricsMap[server.id]?.cpuPercent?.toFixed(1)}%` : '-' }}
-                </span>
-              </div>
-              <div class="w-full bg-neutral-100 dark:bg-neutral-800 rounded-full h-1.5 overflow-hidden">
-                <div 
-                  class="h-full rounded-full transition-all duration-300"
-                  :class="[
-                    (metricsMap[server.id]?.cpuPercent || 0) > 85 ? 'bg-rose-500' : (metricsMap[server.id]?.cpuPercent || 0) > 60 ? 'bg-amber-500' : 'bg-purple-500'
-                  ]"
-                  :style="{ width: `${Math.min(100, metricsMap[server.id]?.cpuPercent || 0)}%` }"
-                ></div>
-              </div>
-            </div>
-
-            <!-- Memory Bar -->
-            <div>
-              <div class="flex items-center justify-between text-[11px] font-mono mb-1">
-                <span class="text-neutral-500 dark:text-neutral-400 flex items-center gap-1">
-                  <Activity class="w-3 h-3 text-blue-500" />
+                </div>
+              </th>
+              <th class="py-3 px-4 w-48">
+                <div class="flex items-center gap-1.5">
+                  <Activity class="w-3.5 h-3.5 text-blue-500" />
                   <span>内存用量</span>
-                </span>
-                <span class="font-bold text-neutral-800 dark:text-neutral-200">
-                  <template v-if="metricsMap[server.id]?.online && metricsMap[server.id]?.memory?.total">
-                    {{ formatBytes(metricsMap[server.id].memory.used) }} / {{ formatBytes(metricsMap[server.id].memory.total) }}
-                    <span class="text-neutral-400 text-[10px]">({{ metricsMap[server.id].memory.usedPercent?.toFixed(0) }}%)</span>
-                  </template>
-                  <template v-else>-</template>
-                </span>
-              </div>
-              <div class="w-full bg-neutral-100 dark:bg-neutral-800 rounded-full h-1.5 overflow-hidden">
-                <div 
-                  class="h-full rounded-full bg-blue-500 transition-all duration-300"
-                  :style="{ width: `${Math.min(100, metricsMap[server.id]?.memory?.usedPercent || 0)}%` }"
-                ></div>
-              </div>
-            </div>
+                </div>
+              </th>
+              <th class="py-3 px-4 w-44">
+                <div class="flex items-center gap-1.5">
+                  <HardDrive class="w-3.5 h-3.5 text-emerald-500" />
+                  <span>磁盘占用</span>
+                </div>
+              </th>
+              <th class="py-3 px-4 w-32">
+                <div class="flex items-center gap-1.5">
+                  <Boxes class="w-3.5 h-3.5 text-amber-500" />
+                  <span>Docker 容器</span>
+                </div>
+              </th>
+              <th class="py-3 px-4 w-36">
+                <div class="flex items-center gap-1.5">
+                  <Clock class="w-3.5 h-3.5 text-neutral-400" />
+                  <span>负载 / 运行时长</span>
+                </div>
+              </th>
+              <th class="py-3 px-4 text-right w-28">操作</th>
+            </tr>
+          </thead>
 
-            <!-- Disk Bar -->
-            <div>
-              <div class="flex items-center justify-between text-[11px] font-mono mb-1">
-                <span class="text-neutral-500 dark:text-neutral-400 flex items-center gap-1">
-                  <HardDrive class="w-3 h-3 text-emerald-500" />
-                  <span>磁盘根目录</span>
-                </span>
-                <span class="font-bold text-neutral-800 dark:text-neutral-200">
-                  <template v-if="metricsMap[server.id]?.online && metricsMap[server.id]?.disk?.total">
-                    {{ formatBytes(metricsMap[server.id].disk.used) }} / {{ formatBytes(metricsMap[server.id].disk.total) }}
-                    <span class="text-neutral-400 text-[10px]">({{ metricsMap[server.id].disk.usedPercent?.toFixed(0) }}%)</span>
-                  </template>
-                  <template v-else>-</template>
-                </span>
-              </div>
-              <div class="w-full bg-neutral-100 dark:bg-neutral-800 rounded-full h-1.5 overflow-hidden">
-                <div 
-                  class="h-full rounded-full bg-emerald-500 transition-all duration-300"
-                  :style="{ width: `${Math.min(100, metricsMap[server.id]?.disk?.usedPercent || 0)}%` }"
-                ></div>
-              </div>
-            </div>
-          </div>
-
-          <!-- Docker & System Meta Badges -->
-          <div class="flex items-center justify-between gap-2 mt-3 pt-2 text-[11px] font-mono text-neutral-500 dark:text-neutral-400">
-            <!-- Docker status -->
-            <div class="flex items-center gap-1">
-              <Boxes class="w-3 h-3 text-neutral-400" />
-              <template v-if="metricsMap[server.id]?.docker?.available">
-                <span>Docker: </span>
-                <span class="font-bold text-neutral-800 dark:text-neutral-200">
-                  {{ metricsMap[server.id].docker.runningCount }}/{{ metricsMap[server.id].docker.totalCount }}
-                </span>
-              </template>
-              <template v-else>
-                <span>Docker: 未就绪</span>
-              </template>
-            </div>
-
-            <!-- Host Uptime -->
-            <div v-if="metricsMap[server.id]?.host?.uptime" class="flex items-center gap-1" :title="`系统启动时间: ${metricsMap[server.id].host.bootTime}`">
-              <Clock class="w-3 h-3 text-neutral-400" />
-              <span>{{ formatUptime(metricsMap[server.id].host.uptime) }}</span>
-            </div>
-          </div>
-        </div>
-
-        <!-- Card Bottom Footer: Version & Direct Jump Action -->
-        <div class="mt-4 pt-3 border-t border-neutral-100 dark:border-neutral-800/80 flex items-center justify-between gap-2">
-          <!-- Version Info & Upgrade Trigger (Reserved Style) -->
-          <div class="flex items-center gap-1.5">
-            <span class="text-[10px] font-mono font-semibold px-1.5 py-0.5 rounded bg-neutral-100 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-400 border border-neutral-200 dark:border-neutral-700/60">
-              {{ metricsMap[server.id]?.version || 'v0.1.0' }}
-            </span>
-            <button
-              @click="openUpgrade(server)"
-              class="text-[10px] font-medium text-indigo-600 dark:text-indigo-400 hover:underline inline-flex items-center gap-0.5"
-              title="检查版本与一键同步升级 (预留)"
+          <!-- Table Body -->
+          <tbody class="divide-y divide-neutral-100 dark:divide-neutral-800/60 font-mono">
+            <tr 
+              v-for="server in servers" 
+              :key="server.id"
+              class="hover:bg-neutral-50/80 dark:hover:bg-neutral-800/30 transition-colors group"
+              :class="{ 'opacity-70 bg-neutral-50/30 dark:bg-neutral-900/30': !metricsMap[server.id]?.online && !metricsMap[server.id]?.loading }"
             >
-              <Sparkles class="w-2.5 h-2.5" />
-              <span>同步升级</span>
-            </button>
-          </div>
+              <!-- 1. Server Node Name & Info -->
+              <td class="py-3 px-4 font-sans">
+                <div class="flex items-center gap-2.5">
+                  <div 
+                    class="w-8 h-8 rounded-lg flex items-center justify-center flex-shrink-0 transition-colors"
+                    :class="metricsMap[server.id]?.online ? 'bg-indigo-500/10 text-indigo-600 dark:text-indigo-400' : 'bg-neutral-200 dark:bg-neutral-800 text-neutral-400'"
+                  >
+                    <Server class="w-4 h-4" />
+                  </div>
+                  <div class="min-w-0">
+                    <div class="flex items-center gap-1.5 flex-wrap">
+                      <span class="font-bold text-neutral-900 dark:text-white truncate" :title="server.name">
+                        {{ server.name }}
+                      </span>
+                      <span 
+                        v-if="server.isLocal"
+                        class="px-1.5 py-0.2 rounded text-[10px] font-mono font-semibold bg-neutral-200 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-400 border border-neutral-300/40 dark:border-neutral-700/40"
+                      >
+                        本机
+                      </span>
+                      <span v-if="metricsMap[server.id]?.host?.hostname && metricsMap[server.id]?.host?.hostname !== server.name" class="text-[10px] text-neutral-400 font-mono">
+                        ({{ metricsMap[server.id]?.host?.hostname }})
+                      </span>
+                    </div>
+                    <div class="text-[11px] text-neutral-400 font-mono truncate mt-0.5 flex items-center gap-1.5" :title="server.url">
+                      <span>{{ server.url }}</span>
+                      <span v-if="server.remark" class="text-neutral-500 italic">· {{ server.remark }}</span>
+                    </div>
+                  </div>
+                </div>
+              </td>
 
-          <!-- Direct Access / Jump Button -->
-          <button
-            @click="jumpToServer(server)"
-            class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-semibold bg-neutral-100 dark:bg-neutral-800 hover:bg-indigo-500 hover:text-white dark:hover:bg-indigo-600 dark:hover:text-white text-neutral-700 dark:text-neutral-300 transition-colors cursor-pointer group/btn shadow-sm"
-            :title="`在新标签页打开 ${server.name} 的管理控制台`"
-          >
-            <span>直达管理</span>
-            <ExternalLink class="w-3 h-3 opacity-60 group-hover/btn:opacity-100 transition-opacity" />
-          </button>
-        </div>
+              <!-- 2. Status & Latency -->
+              <td class="py-3 px-4 whitespace-nowrap">
+                <span 
+                  v-if="metricsMap[server.id]?.online"
+                  class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-mono font-medium bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20"
+                >
+                  <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
+                  <span>{{ metricsMap[server.id]?.latency }}ms</span>
+                </span>
+
+                <span 
+                  v-else-if="metricsMap[server.id]?.loading"
+                  class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-mono text-neutral-500 bg-neutral-100 dark:bg-neutral-800"
+                >
+                  <RefreshCw class="w-3 h-3 animate-spin" />
+                  <span>探测中</span>
+                </span>
+
+                <span 
+                  v-else
+                  class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-mono font-medium bg-rose-500/10 text-rose-600 dark:text-rose-400 border border-rose-500/20"
+                  :title="metricsMap[server.id]?.error || '节点连接失败'"
+                >
+                  <span class="w-1.5 h-1.5 rounded-full bg-rose-500"></span>
+                  <span>离线</span>
+                </span>
+              </td>
+
+              <!-- 3. CPU Load -->
+              <td class="py-3 px-4 whitespace-nowrap">
+                <div v-if="metricsMap[server.id]?.online" class="space-y-1">
+                  <div class="flex items-center justify-between text-[11px]">
+                    <span class="font-bold text-neutral-800 dark:text-neutral-200">
+                      {{ metricsMap[server.id]?.cpuPercent?.toFixed(1) }}%
+                    </span>
+                    <span class="text-[10px] text-neutral-400">
+                      {{ metricsMap[server.id]?.host?.cpuCores ? `${metricsMap[server.id].host.cpuCores}核` : '' }}
+                    </span>
+                  </div>
+                  <div class="w-28 bg-neutral-200/80 dark:bg-neutral-800 rounded-full h-1.5 overflow-hidden">
+                    <div 
+                      class="h-full rounded-full transition-all duration-300"
+                      :class="[
+                        (metricsMap[server.id]?.cpuPercent || 0) > 85 ? 'bg-rose-500' : (metricsMap[server.id]?.cpuPercent || 0) > 60 ? 'bg-amber-500' : 'bg-purple-500'
+                      ]"
+                      :style="{ width: `${Math.min(100, metricsMap[server.id]?.cpuPercent || 0)}%` }"
+                    ></div>
+                  </div>
+                </div>
+                <span v-else class="text-neutral-400">-</span>
+              </td>
+
+              <!-- 4. Memory Usage -->
+              <td class="py-3 px-4 whitespace-nowrap">
+                <div v-if="metricsMap[server.id]?.online && metricsMap[server.id]?.memory?.total" class="space-y-1">
+                  <div class="flex items-center justify-between text-[11px]">
+                    <span class="font-bold text-neutral-800 dark:text-neutral-200">
+                      {{ formatBytes(metricsMap[server.id].memory.used) }} / {{ formatBytes(metricsMap[server.id].memory.total) }}
+                    </span>
+                    <span class="text-[10px] text-neutral-400">
+                      {{ metricsMap[server.id].memory.usedPercent?.toFixed(0) }}%
+                    </span>
+                  </div>
+                  <div class="w-36 bg-neutral-200/80 dark:bg-neutral-800 rounded-full h-1.5 overflow-hidden">
+                    <div 
+                      class="h-full rounded-full bg-blue-500 transition-all duration-300"
+                      :style="{ width: `${Math.min(100, metricsMap[server.id]?.memory?.usedPercent || 0)}%` }"
+                    ></div>
+                  </div>
+                </div>
+                <span v-else class="text-neutral-400">-</span>
+              </td>
+
+              <!-- 5. Disk Usage -->
+              <td class="py-3 px-4 whitespace-nowrap">
+                <div v-if="metricsMap[server.id]?.online && metricsMap[server.id]?.disk?.total" class="space-y-1">
+                  <div class="flex items-center justify-between text-[11px]">
+                    <span class="font-bold text-neutral-800 dark:text-neutral-200">
+                      {{ formatBytes(metricsMap[server.id].disk.used) }} / {{ formatBytes(metricsMap[server.id].disk.total) }}
+                    </span>
+                    <span class="text-[10px] text-neutral-400">
+                      {{ metricsMap[server.id].disk.usedPercent?.toFixed(0) }}%
+                    </span>
+                  </div>
+                  <div class="w-32 bg-neutral-200/80 dark:bg-neutral-800 rounded-full h-1.5 overflow-hidden">
+                    <div 
+                      class="h-full rounded-full bg-emerald-500 transition-all duration-300"
+                      :style="{ width: `${Math.min(100, metricsMap[server.id]?.disk?.usedPercent || 0)}%` }"
+                    ></div>
+                  </div>
+                </div>
+                <span v-else class="text-neutral-400">-</span>
+              </td>
+
+              <!-- 6. Docker Containers -->
+              <td class="py-3 px-4 whitespace-nowrap">
+                <template v-if="metricsMap[server.id]?.online && metricsMap[server.id]?.docker?.available">
+                  <span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-[11px] font-mono bg-blue-500/10 text-blue-600 dark:text-blue-400 border border-blue-500/20">
+                    <Boxes class="w-3 h-3 text-blue-500" />
+                    <span>{{ metricsMap[server.id].docker.runningCount }}/{{ metricsMap[server.id].docker.totalCount }} 运行</span>
+                  </span>
+                </template>
+                <template v-else-if="metricsMap[server.id]?.online">
+                  <span class="text-neutral-400 text-[11px]">未就绪</span>
+                </template>
+                <span v-else class="text-neutral-400">-</span>
+              </td>
+
+              <!-- 7. Load & Uptime -->
+              <td class="py-3 px-4 whitespace-nowrap">
+                <div v-if="metricsMap[server.id]?.online" class="text-[11px] leading-tight">
+                  <div v-if="metricsMap[server.id]?.host?.load1 !== undefined" class="text-neutral-700 dark:text-neutral-300">
+                    负载: {{ metricsMap[server.id].host.load1?.toFixed(2) }}
+                  </div>
+                  <div v-if="metricsMap[server.id]?.host?.uptime" class="text-neutral-400 text-[10px] mt-0.5">
+                    {{ formatUptime(metricsMap[server.id].host.uptime) }}
+                  </div>
+                </div>
+                <span v-else class="text-neutral-400">-</span>
+              </td>
+
+              <!-- 8. Actions -->
+              <td class="py-3 px-4 text-right font-sans whitespace-nowrap">
+                <div class="flex items-center justify-end gap-1">
+                  <!-- Direct Jump Button -->
+                  <button
+                    @click="jumpToServer(server)"
+                    class="p-1.5 rounded-lg text-indigo-600 dark:text-indigo-400 hover:bg-indigo-50 dark:hover:bg-indigo-950/50 transition-colors"
+                    title="在浏览器新标签页直达管理"
+                  >
+                    <ExternalLink class="w-3.5 h-3.5" />
+                  </button>
+
+                  <!-- Edit Button -->
+                  <button
+                    @click="openAddServerModal(server)"
+                    class="p-1.5 rounded-lg text-neutral-400 hover:text-neutral-700 dark:hover:text-neutral-200 hover:bg-neutral-100 dark:hover:bg-neutral-800 transition-colors"
+                    title="编辑节点"
+                  >
+                    <Edit3 class="w-3.5 h-3.5" />
+                  </button>
+
+                  <!-- Delete Button -->
+                  <button
+                    v-if="!server.isLocal"
+                    @click="deleteServer(server)"
+                    class="p-1.5 rounded-lg text-neutral-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950 transition-colors"
+                    title="移除节点"
+                  >
+                    <Trash2 class="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              </td>
+            </tr>
+          </tbody>
+        </table>
       </div>
     </div>
 
@@ -706,7 +754,7 @@ onUnmounted(() => {
       <Server class="w-12 h-12 text-neutral-400 mx-auto mb-3 opacity-60" />
       <h3 class="text-sm font-bold text-neutral-900 dark:text-white">暂无服务器节点</h3>
       <p class="text-xs text-neutral-500 dark:text-neutral-400 mt-1 max-w-sm mx-auto">
-        点击右上角「添加服务器」将您的远程服务器、VPS 或家庭 NAS 纳入矩阵管理大屏。
+        点击右上角「添加服务器」将您的远程服务器、VPS 或家庭 NAS 纳入矩阵管理列表。
       </p>
       <button
         @click="openAddServerModal()"
@@ -893,76 +941,6 @@ onUnmounted(() => {
                     导入当前配置
                   </button>
                 </div>
-              </div>
-            </div>
-          </div>
-        </div>
-      </Transition>
-    </Teleport>
-
-    <!-- Modal 3: Version Upgrade Placeholder Modal (预留样式) -->
-    <Teleport to="body">
-      <Transition
-        enter-active-class="transition duration-200 ease-out"
-        enter-from-class="opacity-0 scale-95"
-        enter-to-class="opacity-100 scale-100"
-        leave-active-class="transition duration-150 ease-in"
-        leave-from-class="opacity-100 scale-100"
-        leave-to-class="opacity-0 scale-95"
-      >
-        <div v-if="showUpgradeModal" class="fixed inset-0 z-50 flex items-center justify-center p-4">
-          <div class="fixed inset-0 bg-black/60 backdrop-blur-sm" @click="showUpgradeModal = false"></div>
-
-          <div class="relative w-full max-w-md card-base bg-white dark:bg-neutral-900 p-6 shadow-2xl border border-neutral-200 dark:border-neutral-800 rounded-2xl z-10 font-sans">
-            <div class="flex items-center justify-between pb-3 border-b border-neutral-100 dark:border-neutral-800">
-              <div class="flex items-center gap-2">
-                <Sparkles class="w-4 h-4 text-indigo-500" />
-                <h3 class="font-bold text-sm text-neutral-900 dark:text-white">
-                  版本同步与升级 · {{ selectedUpgradeNode?.name }}
-                </h3>
-              </div>
-              <button 
-                @click="showUpgradeModal = false"
-                class="p-1 rounded-lg text-neutral-400 hover:text-neutral-700 dark:hover:text-neutral-200"
-              >
-                <X class="w-4 h-4" />
-              </button>
-            </div>
-
-            <div class="mt-4 space-y-4 text-xs">
-              <!-- Version comparison -->
-              <div class="flex items-center justify-between p-3 rounded-xl bg-neutral-50 dark:bg-neutral-950 border border-neutral-200/60 dark:border-neutral-800/60 font-mono">
-                <div>
-                  <div class="text-[10px] text-neutral-400">当前运行版本</div>
-                  <div class="text-sm font-bold text-neutral-800 dark:text-neutral-200">v0.1.0</div>
-                </div>
-                <div class="text-neutral-400">➔</div>
-                <div>
-                  <div class="text-[10px] text-neutral-400">最新发行版本</div>
-                  <div class="text-sm font-bold text-emerald-500">v0.1.0 (已是最新)</div>
-                </div>
-              </div>
-
-              <!-- Feature Highlights -->
-              <div class="space-y-2 text-neutral-600 dark:text-neutral-300">
-                <div class="font-semibold text-neutral-900 dark:text-white flex items-center gap-1.5">
-                  <ShieldCheck class="w-4 h-4 text-emerald-500" />
-                  <span>全网节点版本同步功能已就绪</span>
-                </div>
-                <p class="text-[11px] text-neutral-500 dark:text-neutral-400 leading-relaxed">
-                  当前节点运行状态良好。后续版本将支持一键远程 OTA 二进制热替换与版本跨机自动批量同步更新。
-                </p>
-              </div>
-
-              <!-- Action -->
-              <div class="pt-3 border-t border-neutral-100 dark:border-neutral-800 flex justify-end gap-2">
-                <button
-                  type="button"
-                  @click="showUpgradeModal = false"
-                  class="px-4 py-1.5 rounded-lg bg-neutral-900 dark:bg-neutral-100 text-white dark:text-neutral-950 font-semibold transition-colors"
-                >
-                  我知道了
-                </button>
               </div>
             </div>
           </div>
