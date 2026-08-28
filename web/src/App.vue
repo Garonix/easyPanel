@@ -166,10 +166,10 @@ onUnmounted(() => {
       <button 
         v-if="!isTerminalOpen"
         @click="toggleTerminal"
-        class="fixed left-0 top-1/2 -translate-y-1/2 z-40 flex items-center justify-center p-2.5 bg-neutral-900/90 hover:bg-neutral-900 text-white dark:bg-neutral-100/90 dark:hover:bg-neutral-100 dark:text-neutral-950 rounded-r-xl shadow-lg border border-l-0 border-neutral-700/50 dark:border-neutral-300/50 transition-all hover:pl-3.5 group"
+        class="fixed left-0 top-1/2 -translate-y-1/2 z-40 flex items-center justify-center py-2 px-1 bg-neutral-900/90 hover:bg-neutral-900 text-white dark:bg-neutral-100/90 dark:hover:bg-neutral-100 dark:text-neutral-950 rounded-r-lg shadow-md border border-l-0 border-neutral-700/50 dark:border-neutral-300/50 transition-all hover:px-1.5 group cursor-pointer"
         title="展开网页终端 · 快捷键: ` 或 ~"
       >
-        <TerminalIcon class="w-4 h-4 text-emerald-400 dark:text-emerald-600 transition-transform group-hover:scale-115" />
+        <TerminalIcon class="w-3.5 h-3.5 text-emerald-400 dark:text-emerald-600 transition-transform group-hover:scale-110" />
       </button>
     </Transition>
 

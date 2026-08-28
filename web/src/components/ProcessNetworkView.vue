@@ -13,6 +13,7 @@ import {
   ChevronRight,
   ArrowUpDown,
   ArrowUp,
+  ArrowDown,
   ExternalLink,
   Zap,
   Globe,
@@ -64,20 +65,20 @@ const showPortFinder = ref(false)
 const isInspectOpen = ref(false)
 const inspectPid = ref(null)
 
-// 3-State Sorting for Ports Table
-const portSortKey = ref('port')
-const portSortOrder = ref('asc') // 'asc' | 'desc' | null
+// 3-State Sorting for Ports Table (Default: Resource/Memory descending)
+const portSortKey = ref('memoryMb')
+const portSortOrder = ref('desc') // 'asc' | 'desc' | null
 
-// 3-State Sorting for Process Table
+// 3-State Sorting for Process Table (Default: Resource/Memory descending)
 const procSortKey = ref('memoryMb')
 const procSortOrder = ref('desc') // 'asc' | 'desc' | null
 
-function togglePortSort(key, defaultOrder = 'asc') {
+function togglePortSort(key, defaultOrder = 'desc') {
   if (portSortKey.value !== key) {
     portSortKey.value = key
     portSortOrder.value = defaultOrder
   } else if (portSortOrder.value === defaultOrder) {
-    portSortOrder.value = defaultOrder === 'asc' ? 'desc' : 'asc'
+    portSortOrder.value = defaultOrder === 'desc' ? 'asc' : 'desc'
   } else if (portSortOrder.value !== null) {
     portSortKey.value = null
     portSortOrder.value = null
@@ -444,10 +445,9 @@ onMounted(() => {
         <!-- Toggle Port Finder button (in ports tab) -->
         <button
           v-if="currentSubTab === 'ports'"
-          @click="showPortFinder = !showPortFinder"
-          class="flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium transition-colors btn-interaction whitespace-nowrap"
-          :class="showPortFinder ? 'bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/30 font-semibold' : 'bg-neutral-100 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-300 border border-neutral-200 dark:border-neutral-700'"
-          title="展开可用端口探测推荐工具"
+          @click="showPortFinder = true"
+          class="flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium bg-neutral-100 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-300 border border-neutral-200 dark:border-neutral-700 hover:text-neutral-900 dark:hover:text-white transition-colors btn-interaction whitespace-nowrap"
+          title="打开可用端口探测推荐工具"
         >
           <Sparkles class="w-3.5 h-3.5 text-amber-500" />
           <span>可用端口探测</span>
@@ -477,9 +477,10 @@ onMounted(() => {
 
     </div>
 
-    <!-- Optional Port Finder Box -->
+    <!-- Port Finder Modal -->
     <PortFinder 
-      v-if="showPortFinder && currentSubTab === 'ports'" 
+      :visible="showPortFinder" 
+      @close="showPortFinder = false"
       @notify="(n) => emit('notify', n)"
     />
 
@@ -627,37 +628,48 @@ onMounted(() => {
                   <!-- Sub Port -->
                   <td class="py-2.5 px-4 pl-8 whitespace-nowrap">
                     <div class="flex items-center gap-1.5">
+                      <!-- WebUI Clickable -->
                       <button 
-                        @click.stop="openPortUrl(sub.port, sub.serviceType)"
-                        class="inline-flex items-center gap-1 font-mono font-bold text-xs hover:underline cursor-pointer group/sp"
-                        :class="[
-                          sub.serviceType === 'web'
-                            ? 'text-blue-600 dark:text-blue-400'
-                            : sub.serviceType === 'api'
-                              ? 'text-indigo-600 dark:text-indigo-400'
-                              : 'text-neutral-900 dark:text-white'
-                        ]"
-                        :title="sub.serviceType === 'web' ? 'Web UI 网页界面 · 点击在新标签页打开' : sub.serviceType === 'api' ? 'HTTP API 服务 · 点击在浏览器打开' : `端口 ${sub.port}`"
+                        v-if="sub.serviceType === 'web'"
+                        @click.stop="openPortUrl(sub.port)"
+                        class="inline-flex items-center gap-1 font-mono font-bold text-xs text-blue-600 dark:text-blue-400 hover:underline cursor-pointer group/sp"
+                        title="Web UI 网页服务 · 点击在新标签页打开"
                       >
-                        <Globe v-if="sub.serviceType === 'web'" class="w-3 h-3 text-blue-500" />
-                        <Zap v-else-if="sub.serviceType === 'api'" class="w-3 h-3 text-indigo-500" />
-                        <Database v-else-if="sub.serviceType === 'db'" class="w-2.5 h-2.5 text-amber-500" />
+                        <Globe class="w-3 h-3 text-blue-500 flex-shrink-0" />
                         <span>{{ sub.port }}</span>
-                        <ExternalLink v-if="sub.serviceType === 'web' || sub.serviceType === 'api'" class="w-2.5 h-2.5 opacity-0 group-hover/sp:opacity-100 transition-opacity" />
+                        <ExternalLink class="w-2.5 h-2.5 opacity-40 group-hover/sp:opacity-100 transition-opacity flex-shrink-0" />
                       </button>
 
-                      <span 
-                        v-if="sub.serviceType && sub.serviceType !== 'tcp' && sub.serviceType !== 'udp'"
-                        class="px-1 py-0.2 rounded text-[9px] font-sans font-semibold uppercase"
-                        :class="[
-                          sub.serviceType === 'web'
-                            ? 'bg-blue-500/10 text-blue-600 dark:text-blue-400 border border-blue-500/20'
-                            : sub.serviceType === 'api'
-                              ? 'bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 border border-indigo-500/20'
-                              : 'bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20'
-                        ]"
+                      <!-- API Clickable -->
+                      <button 
+                        v-else-if="sub.serviceType === 'api'"
+                        @click.stop="openPortUrl(sub.port)"
+                        class="inline-flex items-center gap-1 font-mono font-bold text-xs text-indigo-600 dark:text-indigo-400 hover:underline cursor-pointer group/sp"
+                        :title="`HTTP API 接口 · 点击在浏览器打开 (${sub.port})`"
                       >
-                        {{ sub.serviceType === 'web' ? 'Web' : sub.serviceType === 'api' ? 'API' : sub.serviceType }}
+                        <Zap class="w-3 h-3 text-indigo-500 flex-shrink-0" />
+                        <span>{{ sub.port }}</span>
+                        <ExternalLink class="w-2.5 h-2.5 opacity-40 group-hover/sp:opacity-100 transition-opacity flex-shrink-0" />
+                      </button>
+
+                      <!-- DB Non-clickable -->
+                      <span 
+                        v-else-if="sub.serviceType === 'db'"
+                        class="inline-flex items-center gap-1 font-mono font-medium text-xs text-amber-600 dark:text-amber-400 cursor-default select-none opacity-80"
+                        :title="`数据库通讯端口 (${sub.port})`"
+                      >
+                        <Database class="w-2.5 h-2.5 text-amber-500 flex-shrink-0" />
+                        <span>{{ sub.port }}</span>
+                      </span>
+
+                      <!-- TCP Non-clickable -->
+                      <span 
+                        v-else
+                        class="inline-flex items-center gap-1 font-mono text-xs text-neutral-600 dark:text-neutral-400 cursor-default select-none opacity-75"
+                        :title="`通讯端口 (${sub.port})`"
+                      >
+                        <Radio class="w-2.5 h-2.5 text-neutral-400 flex-shrink-0" />
+                        <span>{{ sub.port }}</span>
                       </span>
                     </div>
                   </td>
@@ -723,37 +735,48 @@ onMounted(() => {
                 <!-- Port -->
                 <td class="py-3 px-4 whitespace-nowrap">
                   <div class="flex items-center gap-1.5">
+                    <!-- WebUI Clickable -->
                     <button 
-                      @click.stop="openPortUrl(item.port, item.serviceType)"
-                      class="inline-flex items-center gap-1.5 font-mono font-bold text-sm hover:underline cursor-pointer group/p"
-                      :class="[
-                        item.serviceType === 'web'
-                          ? 'text-blue-600 dark:text-blue-400'
-                          : item.serviceType === 'api'
-                            ? 'text-indigo-600 dark:text-indigo-400'
-                            : 'text-neutral-900 dark:text-white'
-                      ]"
-                      :title="item.serviceType === 'web' ? 'Web UI 网页界面 · 点击在新标签页打开' : item.serviceType === 'api' ? 'HTTP API 服务 · 点击在浏览器打开' : `端口 ${item.port}`"
+                      v-if="item.serviceType === 'web'"
+                      @click.stop="openPortUrl(item.port)"
+                      class="inline-flex items-center gap-1.5 font-mono font-bold text-sm text-blue-600 dark:text-blue-400 hover:underline cursor-pointer group/p"
+                      title="Web UI 网页服务 · 点击在新标签页打开"
                     >
-                      <Globe v-if="item.serviceType === 'web'" class="w-3.5 h-3.5 text-blue-500" />
-                      <Zap v-else-if="item.serviceType === 'api'" class="w-3.5 h-3.5 text-indigo-500" />
-                      <Database v-else-if="item.serviceType === 'db'" class="w-3 h-3 text-amber-500" />
+                      <Globe class="w-3.5 h-3.5 text-blue-500 flex-shrink-0" />
                       <span>{{ item.port }}</span>
-                      <ExternalLink v-if="item.serviceType === 'web' || item.serviceType === 'api'" class="w-3 h-3 opacity-0 group-hover/p:opacity-100 transition-opacity" />
+                      <ExternalLink class="w-3 h-3 opacity-40 group-hover/p:opacity-100 transition-opacity flex-shrink-0" />
                     </button>
 
-                    <span 
-                      v-if="item.serviceType && item.serviceType !== 'tcp' && item.serviceType !== 'udp'"
-                      class="px-1.5 py-0.5 rounded text-[10px] font-sans font-semibold uppercase"
-                      :class="[
-                        item.serviceType === 'web'
-                          ? 'bg-blue-500/10 text-blue-600 dark:text-blue-400 border border-blue-500/20'
-                          : item.serviceType === 'api'
-                            ? 'bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 border border-indigo-500/20'
-                            : 'bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20'
-                      ]"
+                    <!-- API Clickable -->
+                    <button 
+                      v-else-if="item.serviceType === 'api'"
+                      @click.stop="openPortUrl(item.port)"
+                      class="inline-flex items-center gap-1.5 font-mono font-bold text-sm text-indigo-600 dark:text-indigo-400 hover:underline cursor-pointer group/p"
+                      :title="`HTTP API 接口 · 点击在浏览器打开 (${item.port})`"
                     >
-                      {{ item.serviceType === 'web' ? 'Web UI' : item.serviceType === 'api' ? 'API' : item.serviceType }}
+                      <Zap class="w-3.5 h-3.5 text-indigo-500 flex-shrink-0" />
+                      <span>{{ item.port }}</span>
+                      <ExternalLink class="w-3 h-3 opacity-40 group-hover/p:opacity-100 transition-opacity flex-shrink-0" />
+                    </button>
+
+                    <!-- DB Non-clickable -->
+                    <span 
+                      v-else-if="item.serviceType === 'db'"
+                      class="inline-flex items-center gap-1.5 font-mono font-medium text-sm text-amber-600 dark:text-amber-400 cursor-default select-none opacity-80"
+                      :title="`数据库通讯端口 (${item.port})`"
+                    >
+                      <Database class="w-3.5 h-3.5 text-amber-500 flex-shrink-0" />
+                      <span>{{ item.port }}</span>
+                    </span>
+
+                    <!-- TCP Non-clickable -->
+                    <span 
+                      v-else
+                      class="inline-flex items-center gap-1.5 font-mono text-sm text-neutral-700 dark:text-neutral-300 cursor-default select-none opacity-75"
+                      :title="`后端通讯端口 (${item.port})`"
+                    >
+                      <Radio class="w-3 h-3 text-neutral-400 flex-shrink-0" />
+                      <span>{{ item.port }}</span>
                     </span>
                   </div>
                 </td>

@@ -112,18 +112,15 @@ const sortedStacks = computed(() => {
   })
 })
 
-function openPortUrl(port, serviceType = 'web') {
+const offlineStacksCount = computed(() => {
+  if (!overview.value?.stacks) return 0
+  return overview.value.stacks.filter(s => !s.running || s.running === 0).length
+})
+
+function openPortUrl(port) {
   if (!port) return
   const host = window.location.hostname || '127.0.0.1'
   const url = `http://${host}:${port}`
-  
-  if (serviceType === 'tcp' || serviceType === 'db' || serviceType === 'udp' || serviceType === 'proxy') {
-    emit('notify', {
-      message: `端口 ${port} 为后端通讯/数据端口 (${serviceType.toUpperCase()})，正在尝试在新标签页打开 ${url}`,
-      type: 'info'
-    })
-  }
-  
   window.open(url, '_blank', 'noopener,noreferrer')
 }
 
@@ -164,6 +161,7 @@ function handleDocumentClick(e) {
 
 function getStackPortDetails(stack) {
   if (!stack || !stack.containers) return []
+  const isStackOffline = !stack.running || stack.running === 0
   const map = new Map()
 
   for (const c of stack.containers) {
@@ -171,13 +169,14 @@ function getStackPortDetails(stack) {
       for (const p of c.ports) {
         if (p.publicPort) {
           const prev = map.get(p.publicPort)
-          const isWeb = Boolean(p.isWeb)
-          const sType = p.serviceType || (isWeb ? 'web' : 'tcp')
+          const isWeb = isStackOffline ? false : Boolean(p.isWeb)
+          const sType = isStackOffline ? 'offline' : (p.serviceType || (isWeb ? 'web' : 'tcp'))
           if (!prev || (!prev.isWeb && isWeb)) {
             map.set(p.publicPort, {
               port: p.publicPort,
               isWeb: isWeb,
-              serviceType: sType
+              serviceType: sType,
+              offline: isStackOffline
             })
           }
         }
@@ -185,34 +184,36 @@ function getStackPortDetails(stack) {
     }
   }
 
-  // Priority: Web (1) > API (2) > Proxy (3) > DB (4) > TCP (5) > UDP (6)
-  const priority = { web: 1, api: 2, proxy: 3, db: 4, tcp: 5, udp: 6 }
+  // Priority: Web (1) > DB (2) > TCP/Proxy (3) > UDP (4) > Offline (5)
+  const priority = { web: 1, api: 1, db: 2, proxy: 3, tcp: 3, udp: 4, offline: 5, unprobed: 5 }
   return Array.from(map.values()).sort((a, b) => {
-    const pa = priority[a.serviceType] || 5
-    const pb = priority[b.serviceType] || 5
+    const pa = priority[a.serviceType] || 3
+    const pb = priority[b.serviceType] || 3
     if (pa !== pb) return pa - pb
     return a.port - b.port
   })
 }
 
-function getContainerPortDetails(c) {
+function getContainerPortDetails(c, isStackOffline = false) {
   if (!c || !c.ports || !Array.isArray(c.ports)) return []
+  const isOffline = isStackOffline || (!c.state || c.state !== 'running')
   const map = new Map()
   for (const p of c.ports) {
     if (p.publicPort) {
       if (!map.has(p.publicPort)) {
         map.set(p.publicPort, {
           port: p.publicPort,
-          isWeb: Boolean(p.isWeb),
-          serviceType: p.serviceType || (p.isWeb ? 'web' : 'tcp')
+          isWeb: isOffline ? false : Boolean(p.isWeb),
+          serviceType: isOffline ? 'offline' : (p.serviceType || (p.isWeb ? 'web' : 'tcp')),
+          offline: isOffline
         })
       }
     }
   }
-  const priority = { web: 1, api: 2, proxy: 3, db: 4, tcp: 5, udp: 6 }
+  const priority = { web: 1, api: 1, db: 2, proxy: 3, tcp: 3, udp: 4, offline: 5, unprobed: 5 }
   return Array.from(map.values()).sort((a, b) => {
-    const pa = priority[a.serviceType] || 5
-    const pb = priority[b.serviceType] || 5
+    const pa = priority[a.serviceType] || 3
+    const pb = priority[b.serviceType] || 3
     if (pa !== pb) return pa - pb
     return a.port - b.port
   })
@@ -341,6 +342,8 @@ onUnmounted(() => {
           <span>运行中: <strong class="text-emerald-500">{{ overview.runningCount }}</strong></span>
           <span class="text-neutral-300 dark:text-neutral-700">|</span>
           <span>已停止: <strong class="text-neutral-400">{{ overview.stoppedCount }}</strong></span>
+          <span class="text-neutral-300 dark:text-neutral-700">|</span>
+          <span>未上线: <strong class="text-rose-500/80 dark:text-rose-400/80">{{ offlineStacksCount }}</strong></span>
         </div>
       </div>
 
@@ -358,10 +361,9 @@ onUnmounted(() => {
 
         <!-- Port Finder Toggle -->
         <button
-          @click="showPortFinder = !showPortFinder"
-          class="flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium transition-colors btn-interaction"
-          :class="showPortFinder ? 'bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/30 font-semibold' : 'bg-neutral-100 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-300 border border-neutral-200 dark:border-neutral-700'"
-          title="展开可用端口探测推荐工具，查找部署容器可用的最小端口"
+          @click="showPortFinder = true"
+          class="flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium bg-neutral-100 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-300 border border-neutral-200 dark:border-neutral-700 hover:text-neutral-900 dark:hover:text-white transition-colors btn-interaction"
+          title="打开可用端口探测推荐工具，查找可用的最小空闲端口"
         >
           <Sparkles class="w-3.5 h-3.5 text-amber-500" />
           <span>可用端口探测</span>
@@ -380,9 +382,10 @@ onUnmounted(() => {
 
     </div>
 
-    <!-- Collapsible Port Finder Bar -->
+    <!-- Port Finder Modal -->
     <PortFinder 
-      v-if="showPortFinder" 
+      :visible="showPortFinder" 
+      @close="showPortFinder = false"
       @notify="(n) => emit('notify', n)"
     />
 
@@ -429,7 +432,7 @@ onUnmounted(() => {
                         : 'bg-neutral-200 dark:bg-neutral-800 text-neutral-500 dark:text-neutral-400 border border-neutral-300/40 dark:border-neutral-700/40'
                   ]"
                 >
-                  <template v-if="stack.total === 0">已下线</template>
+                  <template v-if="!stack.running || stack.running === 0">未上线</template>
                   <template v-else>{{ stack.running }}/{{ stack.total }} 运行中</template>
                 </span>
               </div>
@@ -439,57 +442,63 @@ onUnmounted(() => {
             </div>
           </div>
 
-          <!-- Column 2: Host Ports (Differentiated WebUI vs API vs Communication) -->
+          <!-- Column 2: Host Ports (Differentiated WebUI vs API vs Communication vs Offline) -->
           <div class="flex items-center gap-1.5 flex-wrap min-w-0">
             <template v-if="getStackPortDetails(stack).length > 0">
-              <button 
-                v-for="pt in getStackPortDetails(stack)" 
-                :key="pt.port"
-                @click.stop="openPortUrl(pt.port, pt.serviceType)"
-                class="group/pt inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md font-mono text-[11px] font-bold whitespace-nowrap transition-all cursor-pointer"
-                :class="[
-                  pt.serviceType === 'web'
-                    ? 'bg-blue-500/15 text-blue-600 dark:text-blue-400 border border-blue-500/30 hover:bg-blue-500/25 shadow-sm shadow-blue-500/10'
-                    : pt.serviceType === 'api'
-                      ? 'bg-indigo-500/15 text-indigo-600 dark:text-indigo-400 border border-indigo-500/25 hover:bg-indigo-500/25'
-                      : pt.serviceType === 'db'
-                        ? 'bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/25 hover:bg-amber-500/20 opacity-80 hover:opacity-100'
-                        : 'bg-neutral-100 dark:bg-neutral-800 text-neutral-500 dark:text-neutral-400 border border-neutral-200 dark:border-neutral-700/60 hover:bg-neutral-200/80 dark:hover:bg-neutral-700/80 opacity-75 hover:opacity-100'
-                ]"
-                :title="pt.serviceType === 'web'
-                  ? `Web UI 网页界面 · 点击在新标签页打开` 
-                  : pt.serviceType === 'api'
-                    ? `HTTP API 服务 · 点击在新标签页打开`
-                    : pt.serviceType === 'db'
-                      ? `数据库通讯端口 (${pt.port})`
-                      : `后端通讯端口 (${pt.port})`"
-              >
-                <!-- Icon -->
-                <Globe v-if="pt.serviceType === 'web'" class="w-3 h-3 text-blue-500 flex-shrink-0" />
-                <Zap v-else-if="pt.serviceType === 'api'" class="w-3 h-3 text-indigo-500 flex-shrink-0" />
-                <Database v-else-if="pt.serviceType === 'db'" class="w-2.5 h-2.5 text-amber-500 flex-shrink-0" />
-                <Radio v-else class="w-2.5 h-2.5 text-neutral-400 flex-shrink-0" />
-
-                <span>{{ pt.port }}</span>
-
-                <!-- Type label -->
+              <template v-for="pt in getStackPortDetails(stack)" :key="pt.port">
+                <!-- Offline Stack Port: Neutral unprobed badge -->
                 <span 
-                  class="text-[9px] font-sans font-semibold px-1 py-0.2 rounded"
-                  :class="[
-                    pt.serviceType === 'web'
-                      ? 'bg-blue-500/20 text-blue-700 dark:text-blue-300'
-                      : pt.serviceType === 'api'
-                        ? 'bg-indigo-500/20 text-indigo-700 dark:text-indigo-300'
-                        : pt.serviceType === 'db'
-                          ? 'bg-amber-500/20 text-amber-700 dark:text-amber-300'
-                          : 'bg-neutral-200/60 dark:bg-neutral-700/60 text-neutral-500 dark:text-neutral-400'
-                  ]"
+                  v-if="pt.offline || pt.serviceType === 'unprobed'"
+                  class="inline-flex items-center px-1.5 py-0.5 rounded bg-neutral-100 dark:bg-neutral-800 text-neutral-500 dark:text-neutral-400 border border-neutral-200/60 dark:border-neutral-700/60 font-mono text-[11px] cursor-default select-none"
+                  :title="`栈未上线 · 待映射端口 ${pt.port}`"
                 >
-                  {{ pt.serviceType === 'web' ? 'Web' : pt.serviceType === 'api' ? 'API' : pt.serviceType === 'db' ? 'DB' : '通讯' }}
+                  <span>{{ pt.port }}</span>
                 </span>
 
-                <ExternalLink v-if="pt.serviceType === 'web' || pt.serviceType === 'api'" class="w-2.5 h-2.5 opacity-40 group-hover/pt:opacity-100 transition-opacity flex-shrink-0" />
-              </button>
+                <!-- Online Web UI: Clickable -->
+                <button 
+                  v-else-if="pt.serviceType === 'web'"
+                  @click.stop="openPortUrl(pt.port)"
+                  class="group/pt inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-blue-500/15 text-blue-600 dark:text-blue-400 border border-blue-500/30 font-mono text-[11px] font-bold whitespace-nowrap hover:bg-blue-500/25 shadow-sm shadow-blue-500/10 transition-all cursor-pointer"
+                  title="Web UI 网页服务 · 点击在新标签页打开"
+                >
+                  <Globe class="w-3 h-3 text-blue-500 flex-shrink-0" />
+                  <span>{{ pt.port }}</span>
+                  <ExternalLink class="w-2.5 h-2.5 opacity-40 group-hover/pt:opacity-100 transition-opacity flex-shrink-0" />
+                </button>
+
+                <!-- Online HTTP API: Clickable -->
+                <button 
+                  v-else-if="pt.serviceType === 'api'"
+                  @click.stop="openPortUrl(pt.port)"
+                  class="group/pt inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-indigo-500/15 text-indigo-600 dark:text-indigo-400 border border-indigo-500/30 font-mono text-[11px] font-bold whitespace-nowrap hover:bg-indigo-500/25 shadow-sm shadow-indigo-500/10 transition-all cursor-pointer"
+                  :title="`HTTP API 接口 · 点击在浏览器打开 (${pt.port})`"
+                >
+                  <Zap class="w-3 h-3 text-indigo-500 flex-shrink-0" />
+                  <span>{{ pt.port }}</span>
+                  <ExternalLink class="w-2.5 h-2.5 opacity-40 group-hover/pt:opacity-100 transition-opacity flex-shrink-0" />
+                </button>
+
+                <!-- Database: Non-clickable -->
+                <span 
+                  v-else-if="pt.serviceType === 'db'"
+                  class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-amber-500/10 dark:bg-amber-500/15 text-amber-600 dark:text-amber-400 border border-amber-500/25 font-mono text-[11px] font-medium whitespace-nowrap cursor-default select-none opacity-80"
+                  :title="`数据库通讯端口 (${pt.port})`"
+                >
+                  <Database class="w-2.5 h-2.5 text-amber-500 flex-shrink-0" />
+                  <span>{{ pt.port }}</span>
+                </span>
+
+                <!-- TCP/Proxy/UDP: Non-clickable -->
+                <span 
+                  v-else
+                  class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-neutral-100 dark:bg-neutral-800 text-neutral-500 dark:text-neutral-400 border border-neutral-200 dark:border-neutral-700/60 font-mono text-[11px] whitespace-nowrap cursor-default select-none opacity-75"
+                  :title="`后端通讯端口 (${pt.port})`"
+                >
+                  <Radio class="w-2.5 h-2.5 text-neutral-400 flex-shrink-0" />
+                  <span>{{ pt.port }}</span>
+                </span>
+              </template>
             </template>
             <span v-else class="text-[11px] text-neutral-400 font-mono italic">
               无端口占用
@@ -604,34 +613,61 @@ onUnmounted(() => {
 
                 <!-- Ports -->
                 <td class="py-3 px-4 text-[11px] whitespace-nowrap">
-                  <div v-if="getContainerPortDetails(c).length > 0" class="flex flex-wrap gap-1.5">
-                    <button 
-                      v-for="pt in getContainerPortDetails(c)" 
-                      :key="pt.port"
-                      @click.stop="openPortUrl(pt.port, pt.serviceType)"
-                      class="group/cpt inline-flex items-center gap-1 px-1.5 py-0.5 rounded font-mono text-[10px] font-bold transition-all cursor-pointer"
-                      :class="[
-                        pt.serviceType === 'web'
-                          ? 'bg-blue-500/15 text-blue-600 dark:text-blue-400 border border-blue-500/30 hover:bg-blue-500/25'
-                          : pt.serviceType === 'api'
-                            ? 'bg-indigo-500/15 text-indigo-600 dark:text-indigo-400 border border-indigo-500/25 hover:bg-indigo-500/25'
-                            : pt.serviceType === 'db'
-                              ? 'bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/25 hover:bg-amber-500/20 opacity-80 hover:opacity-100'
-                              : 'bg-neutral-100 dark:bg-neutral-800 text-neutral-500 dark:text-neutral-400 border border-neutral-200 dark:border-neutral-700/60 opacity-75 hover:opacity-100'
-                      ]"
-                      :title="pt.serviceType === 'web' 
-                        ? 'Web UI 网页界面 · 点击在新标签页打开' 
-                        : pt.serviceType === 'api' 
-                          ? 'HTTP API 服务 · 点击在新标签页打开' 
-                          : `通讯端口 · ${pt.port}`"
-                    >
-                      <Globe v-if="pt.serviceType === 'web'" class="w-2.5 h-2.5 text-blue-500 flex-shrink-0" />
-                      <Zap v-else-if="pt.serviceType === 'api'" class="w-2.5 h-2.5 text-indigo-500 flex-shrink-0" />
-                      <Database v-else-if="pt.serviceType === 'db'" class="w-2.5 h-2.5 text-amber-500 flex-shrink-0" />
-                      <Radio v-else class="w-2.5 h-2.5 text-neutral-400 flex-shrink-0" />
-                      <span>{{ pt.port }}</span>
-                      <ExternalLink v-if="pt.serviceType === 'web' || pt.serviceType === 'api'" class="w-2 h-2 opacity-40 group-hover/cpt:opacity-100 transition-opacity flex-shrink-0" />
-                    </button>
+                  <div v-if="getContainerPortDetails(c, (!stack.running || stack.running === 0)).length > 0" class="flex flex-wrap gap-1">
+                    <template v-for="pt in getContainerPortDetails(c, (!stack.running || stack.running === 0))" :key="pt.port">
+                      <!-- Offline Port -->
+                      <span 
+                        v-if="pt.offline || pt.serviceType === 'unprobed'"
+                        class="inline-flex items-center px-1.5 py-0.5 rounded bg-neutral-100 dark:bg-neutral-800 text-neutral-500 dark:text-neutral-400 border border-neutral-200/60 dark:border-neutral-700/60 font-mono text-[10px] cursor-default select-none"
+                        :title="`未运行 · 端口 ${pt.port}`"
+                      >
+                        <span>{{ pt.port }}</span>
+                      </span>
+
+                      <!-- Online WebUI -->
+                      <button 
+                        v-else-if="pt.serviceType === 'web'"
+                        @click.stop="openPortUrl(pt.port)"
+                        class="group/cpt inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-blue-500/15 text-blue-600 dark:text-blue-400 border border-blue-500/30 font-mono text-[10px] font-bold hover:bg-blue-500/25 transition-all cursor-pointer"
+                        title="Web UI 网页服务 · 点击在新标签页打开"
+                      >
+                        <Globe class="w-2.5 h-2.5 text-blue-500 flex-shrink-0" />
+                        <span>{{ pt.port }}</span>
+                        <ExternalLink class="w-2 h-2 opacity-40 group-hover/cpt:opacity-100 transition-opacity flex-shrink-0" />
+                      </button>
+
+                      <!-- Online API -->
+                      <button 
+                        v-else-if="pt.serviceType === 'api'"
+                        @click.stop="openPortUrl(pt.port)"
+                        class="group/cpt inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-indigo-500/15 text-indigo-600 dark:text-indigo-400 border border-indigo-500/30 font-mono text-[10px] font-bold hover:bg-indigo-500/25 transition-all cursor-pointer"
+                        :title="`HTTP API 接口 · 点击在浏览器打开 (${pt.port})`"
+                      >
+                        <Zap class="w-2.5 h-2.5 text-indigo-500 flex-shrink-0" />
+                        <span>{{ pt.port }}</span>
+                        <ExternalLink class="w-2 h-2 opacity-40 group-hover/cpt:opacity-100 transition-opacity flex-shrink-0" />
+                      </button>
+
+                      <!-- DB Non-clickable -->
+                      <span 
+                        v-else-if="pt.serviceType === 'db'"
+                        class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20 font-mono text-[10px] font-medium cursor-default select-none opacity-80"
+                        :title="`数据库通讯端口 (${pt.port})`"
+                      >
+                        <Database class="w-2.5 h-2.5 text-amber-500 flex-shrink-0" />
+                        <span>{{ pt.port }}</span>
+                      </span>
+
+                      <!-- TCP Non-clickable -->
+                      <span 
+                        v-else
+                        class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-neutral-100 dark:bg-neutral-800 text-neutral-500 dark:text-neutral-400 border border-neutral-200 dark:border-neutral-700/60 font-mono text-[10px] cursor-default select-none opacity-75"
+                        :title="`后端通讯端口 (${pt.port})`"
+                      >
+                        <Radio class="w-2.5 h-2.5 text-neutral-400 flex-shrink-0" />
+                        <span>{{ pt.port }}</span>
+                      </span>
+                    </template>
                   </div>
                   <span v-else class="text-neutral-400">-</span>
                 </td>
@@ -746,34 +782,61 @@ onUnmounted(() => {
 
                 <!-- Ports -->
                 <td class="py-3 px-4 text-[11px] whitespace-nowrap">
-                  <div v-if="getContainerPortDetails(c).length > 0" class="flex flex-wrap gap-1.5">
-                    <button 
-                      v-for="pt in getContainerPortDetails(c)" 
-                      :key="pt.port"
-                      @click.stop="openPortUrl(pt.port, pt.serviceType)"
-                      class="group/spt inline-flex items-center gap-1 px-1.5 py-0.5 rounded font-mono text-[10px] font-bold transition-all cursor-pointer"
-                      :class="[
-                        pt.serviceType === 'web'
-                          ? 'bg-blue-500/15 text-blue-600 dark:text-blue-400 border border-blue-500/30 hover:bg-blue-500/25'
-                          : pt.serviceType === 'api'
-                            ? 'bg-indigo-500/15 text-indigo-600 dark:text-indigo-400 border border-indigo-500/25 hover:bg-indigo-500/25'
-                            : pt.serviceType === 'db'
-                              ? 'bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/25 hover:bg-amber-500/20 opacity-80 hover:opacity-100'
-                              : 'bg-neutral-100 dark:bg-neutral-800 text-neutral-500 dark:text-neutral-400 border border-neutral-200 dark:border-neutral-700/60 opacity-75 hover:opacity-100'
-                      ]"
-                      :title="pt.serviceType === 'web' 
-                        ? 'Web UI 网页界面 · 点击在新标签页打开' 
-                        : pt.serviceType === 'api' 
-                          ? 'HTTP API 服务 · 点击在新标签页打开' 
-                          : `通讯端口 · ${pt.port}`"
-                    >
-                      <Globe v-if="pt.serviceType === 'web'" class="w-2.5 h-2.5 text-blue-500 flex-shrink-0" />
-                      <Zap v-else-if="pt.serviceType === 'api'" class="w-2.5 h-2.5 text-indigo-500 flex-shrink-0" />
-                      <Database v-else-if="pt.serviceType === 'db'" class="w-2.5 h-2.5 text-amber-500 flex-shrink-0" />
-                      <Radio v-else class="w-2.5 h-2.5 text-neutral-400 flex-shrink-0" />
-                      <span>{{ pt.port }}</span>
-                      <ExternalLink v-if="pt.serviceType === 'web' || pt.serviceType === 'api'" class="w-2 h-2 opacity-40 group-hover/spt:opacity-100 transition-opacity flex-shrink-0" />
-                    </button>
+                  <div v-if="getContainerPortDetails(c).length > 0" class="flex flex-wrap gap-1">
+                    <template v-for="pt in getContainerPortDetails(c)" :key="pt.port">
+                      <!-- Offline Port -->
+                      <span 
+                        v-if="pt.offline || pt.serviceType === 'unprobed'"
+                        class="inline-flex items-center px-1.5 py-0.5 rounded bg-neutral-100 dark:bg-neutral-800 text-neutral-500 dark:text-neutral-400 border border-neutral-200/60 dark:border-neutral-700/60 font-mono text-[10px] cursor-default select-none"
+                        :title="`容器已停止 · 端口 ${pt.port}`"
+                      >
+                        <span>{{ pt.port }}</span>
+                      </span>
+
+                      <!-- Online WebUI -->
+                      <button 
+                        v-else-if="pt.serviceType === 'web'"
+                        @click.stop="openPortUrl(pt.port)"
+                        class="group/spt inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-blue-500/15 text-blue-600 dark:text-blue-400 border border-blue-500/30 font-mono text-[10px] font-bold hover:bg-blue-500/25 transition-all cursor-pointer"
+                        title="Web UI 网页服务 · 点击在新标签页打开"
+                      >
+                        <Globe class="w-2.5 h-2.5 text-blue-500 flex-shrink-0" />
+                        <span>{{ pt.port }}</span>
+                        <ExternalLink class="w-2 h-2 opacity-40 group-hover/spt:opacity-100 transition-opacity flex-shrink-0" />
+                      </button>
+
+                      <!-- Online API -->
+                      <button 
+                        v-else-if="pt.serviceType === 'api'"
+                        @click.stop="openPortUrl(pt.port)"
+                        class="group/spt inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-indigo-500/15 text-indigo-600 dark:text-indigo-400 border border-indigo-500/30 font-mono text-[10px] font-bold hover:bg-indigo-500/25 transition-all cursor-pointer"
+                        :title="`HTTP API 接口 · 点击在浏览器打开 (${pt.port})`"
+                      >
+                        <Zap class="w-2.5 h-2.5 text-indigo-500 flex-shrink-0" />
+                        <span>{{ pt.port }}</span>
+                        <ExternalLink class="w-2 h-2 opacity-40 group-hover/spt:opacity-100 transition-opacity flex-shrink-0" />
+                      </button>
+
+                      <!-- DB Non-clickable -->
+                      <span 
+                        v-else-if="pt.serviceType === 'db'"
+                        class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20 font-mono text-[10px] font-medium cursor-default select-none opacity-80"
+                        :title="`数据库通讯端口 (${pt.port})`"
+                      >
+                        <Database class="w-2.5 h-2.5 text-amber-500 flex-shrink-0" />
+                        <span>{{ pt.port }}</span>
+                      </span>
+
+                      <!-- TCP Non-clickable -->
+                      <span 
+                        v-else
+                        class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-neutral-100 dark:bg-neutral-800 text-neutral-500 dark:text-neutral-400 border border-neutral-200 dark:border-neutral-700/60 font-mono text-[10px] cursor-default select-none opacity-75"
+                        :title="`后端通讯端口 (${pt.port})`"
+                      >
+                        <Radio class="w-2.5 h-2.5 text-neutral-400 flex-shrink-0" />
+                        <span>{{ pt.port }}</span>
+                      </span>
+                    </template>
                   </div>
                   <span v-else class="text-neutral-400">-</span>
                 </td>
@@ -845,181 +908,199 @@ onUnmounted(() => {
 
     <!-- Custom Confirmation Modal for Clearing Stack -->
     <Teleport to="body">
-      <div 
-        v-if="clearModal.visible"
-        class="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4"
-        @click.self="!clearModal.loading && (clearModal.visible = false)"
+      <Transition
+        enter-active-class="transition duration-200 ease-out"
+        enter-from-class="opacity-0 scale-95"
+        enter-to-class="opacity-100 scale-100"
+        leave-active-class="transition duration-150 ease-in"
+        leave-from-class="opacity-100 scale-100"
+        leave-to-class="opacity-0 scale-95"
       >
-        <div class="bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 rounded-2xl shadow-2xl max-w-md w-full p-6 space-y-4 animate-in fade-in zoom-in-95 duration-150">
-          
-          <div class="flex items-start gap-3">
-            <div class="p-2.5 rounded-xl bg-rose-500/10 text-rose-600 dark:text-rose-400 flex-shrink-0">
-              <Trash2 class="w-5 h-5" />
-            </div>
-            <div class="min-w-0 flex-1">
-              <h3 class="text-base font-bold text-neutral-900 dark:text-white">
-                确认彻底清除栈？
-              </h3>
-              <p class="text-xs text-neutral-500 dark:text-neutral-400 mt-1">
-                将对项目栈 <strong class="font-mono text-neutral-900 dark:text-white">{{ clearModal.stack?.name }}</strong> 执行彻底清除程序。
-              </p>
-            </div>
-          </div>
-
-          <div class="p-3.5 rounded-xl bg-neutral-50 dark:bg-neutral-950/70 border border-neutral-200/60 dark:border-neutral-800/80 text-xs space-y-2.5 font-sans">
-            <div v-if="clearModal.stack?.workingDir" class="flex items-center justify-between text-neutral-500 font-mono text-[11px] truncate">
-              <span>工作目录:</span>
-              <span class="text-neutral-800 dark:text-neutral-200 truncate max-w-[230px]" :title="clearModal.stack.workingDir">
-                {{ clearModal.stack.workingDir }}
-              </span>
-            </div>
-            <div class="flex items-center justify-between text-neutral-500">
-              <span>关联容器:</span>
-              <span class="font-mono font-medium text-neutral-800 dark:text-neutral-200">{{ clearModal.stack?.total }} 个容器</span>
-            </div>
-            <div class="pt-2 text-[11px] border-t border-neutral-200/50 dark:border-neutral-800/50 space-y-1.5">
-              <div class="font-semibold text-rose-600 dark:text-rose-400 flex items-center gap-1">
-                <span>⚠️ 清除操作说明：</span>
+        <div 
+          v-if="clearModal.visible"
+          class="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4"
+          @click.self="!clearModal.loading && (clearModal.visible = false)"
+        >
+          <div class="bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 rounded-2xl shadow-2xl max-w-md w-full p-6 space-y-4 animate-in fade-in zoom-in-95 duration-150">
+            
+            <div class="flex items-start gap-3">
+              <div class="p-2.5 rounded-xl bg-rose-500/10 text-rose-600 dark:text-rose-400 flex-shrink-0">
+                <Trash2 class="w-5 h-5" />
               </div>
-              <ul class="list-disc list-inside space-y-1 text-neutral-600 dark:text-neutral-400">
-                <li>执行 <code class="font-mono bg-neutral-200/60 dark:bg-neutral-800 px-1 py-0.5 rounded text-[10px]">docker compose down -v</code> 停止并移除关联容器与网络</li>
-                <li><strong>只清理 Docker 虚拟卷 (Named Volumes)</strong>，外部<strong>挂载卷 (Bind Mounts) 绝对不受影响</strong></li>
-                <li>删除当前栈自身的项目工作目录文件</li>
-              </ul>
+              <div class="min-w-0 flex-1">
+                <h3 class="text-base font-bold text-neutral-900 dark:text-white">
+                  确认彻底清除栈？
+                </h3>
+                <p class="text-xs text-neutral-500 dark:text-neutral-400 mt-1">
+                  将对项目栈 <strong class="font-mono text-neutral-900 dark:text-white">{{ clearModal.stack?.name }}</strong> 执行彻底清除程序。
+                </p>
+              </div>
             </div>
-          </div>
 
-          <!-- Action Buttons -->
-          <div class="flex items-center justify-end gap-2 pt-2 font-sans">
-            <button
-              @click="clearModal.visible = false"
-              :disabled="clearModal.loading"
-              class="px-4 py-2 rounded-xl text-xs font-medium bg-neutral-100 hover:bg-neutral-200 dark:bg-neutral-800 dark:hover:bg-neutral-700 text-neutral-700 dark:text-neutral-300 transition-colors btn-interaction disabled:opacity-50"
-            >
-              取消
-            </button>
-            <button
-              @click="confirmClearStack"
-              :disabled="clearModal.loading"
-              class="flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-medium bg-rose-600 hover:bg-rose-700 text-white shadow-sm shadow-rose-600/30 transition-all btn-interaction disabled:opacity-50"
-            >
-              <RefreshCw v-if="clearModal.loading" class="w-3.5 h-3.5 animate-spin" />
-              <Trash2 v-else class="w-3.5 h-3.5" />
-              <span>{{ clearModal.loading ? '正在执行清除...' : '确认清除' }}</span>
-            </button>
-          </div>
+            <div class="p-3.5 rounded-xl bg-neutral-50 dark:bg-neutral-950/70 border border-neutral-200/60 dark:border-neutral-800/80 text-xs space-y-2.5 font-sans">
+              <div v-if="clearModal.stack?.workingDir" class="flex items-center justify-between text-neutral-500 font-mono text-[11px] truncate">
+                <span>工作目录:</span>
+                <span class="text-neutral-800 dark:text-neutral-200 truncate max-w-[230px]" :title="clearModal.stack.workingDir">
+                  {{ clearModal.stack.workingDir }}
+                </span>
+              </div>
+              <div class="flex items-center justify-between text-neutral-500">
+                <span>关联容器:</span>
+                <span class="font-mono font-medium text-neutral-800 dark:text-neutral-200">{{ clearModal.stack?.total }} 个容器</span>
+              </div>
+              <div class="pt-2 text-[11px] border-t border-neutral-200/50 dark:border-neutral-800/50 space-y-1.5">
+                <div class="font-semibold text-rose-600 dark:text-rose-400 flex items-center gap-1">
+                  <span>⚠️ 清除操作说明：</span>
+                </div>
+                <ul class="list-disc list-inside space-y-1 text-neutral-600 dark:text-neutral-400">
+                  <li>执行 <code class="font-mono bg-neutral-200/60 dark:bg-neutral-800 px-1 py-0.5 rounded text-[10px]">docker compose down -v</code> 停止并移除关联容器与网络</li>
+                  <li><strong>只清理 Docker 虚拟卷 (Named Volumes)</strong>，外部<strong>挂载卷 (Bind Mounts) 绝对不受影响</strong></li>
+                  <li>删除当前栈自身的项目工作目录文件</li>
+                </ul>
+              </div>
+            </div>
 
+            <!-- Action Buttons -->
+            <div class="flex items-center justify-end gap-2 pt-2 font-sans">
+              <button
+                @click="clearModal.visible = false"
+                :disabled="clearModal.loading"
+                class="px-4 py-2 rounded-xl text-xs font-medium bg-neutral-100 hover:bg-neutral-200 dark:bg-neutral-800 dark:hover:bg-neutral-700 text-neutral-700 dark:text-neutral-300 transition-colors btn-interaction disabled:opacity-50"
+              >
+                取消
+              </button>
+              <button
+                @click="confirmClearStack"
+                :disabled="clearModal.loading"
+                class="flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-medium bg-rose-600 hover:bg-rose-700 text-white shadow-sm shadow-rose-600/30 transition-all btn-interaction disabled:opacity-50"
+              >
+                <RefreshCw v-if="clearModal.loading" class="w-3.5 h-3.5 animate-spin" />
+                <Trash2 v-else class="w-3.5 h-3.5" />
+                <span>{{ clearModal.loading ? '正在执行清除...' : '确认清除' }}</span>
+              </button>
+            </div>
+
+          </div>
         </div>
-      </div>
+      </Transition>
     </Teleport>
 
     <!-- Scan Paths Settings Modal -->
     <Teleport to="body">
-      <div 
-        v-if="scanPathsModal.visible"
-        class="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4"
-        @click.self="!scanPathsModal.saving && (scanPathsModal.visible = false)"
+      <Transition
+        enter-active-class="transition duration-200 ease-out"
+        enter-from-class="opacity-0 scale-95"
+        enter-to-class="opacity-100 scale-100"
+        leave-active-class="transition duration-150 ease-in"
+        leave-from-class="opacity-100 scale-100"
+        leave-to-class="opacity-0 scale-95"
       >
-        <div class="bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 rounded-2xl shadow-2xl max-w-lg w-full p-6 space-y-4 animate-in fade-in zoom-in-95 duration-150">
-          
-          <div class="flex items-start justify-between gap-3">
-            <div class="flex items-center gap-2.5">
-              <div class="p-2 rounded-xl bg-blue-500/10 text-blue-600 dark:text-blue-400">
-                <FolderCog class="w-5 h-5" />
+        <div 
+          v-if="scanPathsModal.visible"
+          class="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4"
+          @click.self="!scanPathsModal.saving && (scanPathsModal.visible = false)"
+        >
+          <div class="bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 rounded-2xl shadow-2xl max-w-lg w-full p-6 space-y-4 animate-in fade-in zoom-in-95 duration-150">
+            
+            <div class="flex items-start justify-between gap-3">
+              <div class="flex items-center gap-2.5">
+                <div class="p-2 rounded-xl bg-blue-500/10 text-blue-600 dark:text-blue-400">
+                  <FolderCog class="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 class="text-base font-bold text-neutral-900 dark:text-white">
+                    Compose 项目扫描目录
+                  </h3>
+                  <p class="text-xs text-neutral-400 mt-0.5">
+                    FinalPanel 会自动遍历这些根目录以纳管所有已上线或未上线的 Compose 栈
+                  </p>
+                </div>
               </div>
-              <div>
-                <h3 class="text-base font-bold text-neutral-900 dark:text-white">
-                  Compose 项目扫描目录
-                </h3>
-                <p class="text-xs text-neutral-400 mt-0.5">
-                  FinalPanel 会自动遍历这些根目录以纳管所有已上线或已下线的 Compose 栈
-                </p>
-              </div>
-            </div>
-            <button 
-              @click="scanPathsModal.visible = false"
-              class="p-1 rounded-lg text-neutral-400 hover:text-neutral-700 dark:hover:text-neutral-200"
-            >
-              <X class="w-4 h-4" />
-            </button>
-          </div>
-
-          <!-- Add Path Input -->
-          <div class="flex items-center gap-2">
-            <div class="relative flex-1">
-              <Folder class="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-neutral-400" />
-              <input
-                v-model="scanPathsModal.newPath"
-                @keydown.enter.prevent="addScanPath()"
-                type="text"
-                placeholder="输入绝对路径 (如 /home/docker)"
-                class="w-full pl-9 pr-3 py-2 rounded-xl text-xs font-mono bg-neutral-50 dark:bg-neutral-950 border border-neutral-200 dark:border-neutral-800 text-neutral-900 dark:text-white placeholder:text-neutral-400 focus:outline-none focus:border-blue-500"
-              />
-            </div>
-            <button
-              @click="addScanPath()"
-              class="flex items-center gap-1 px-3.5 py-2 rounded-xl text-xs font-medium bg-neutral-900 dark:bg-neutral-100 text-white dark:text-neutral-900 hover:bg-neutral-800 dark:hover:bg-neutral-200 transition-colors btn-interaction flex-shrink-0"
-            >
-              <Plus class="w-3.5 h-3.5" />
-              <span>添加</span>
-            </button>
-          </div>
-
-          <!-- Quick Presets -->
-          <div class="flex items-center gap-2 flex-wrap text-[11px] font-mono">
-            <span class="text-neutral-400">快捷添加:</span>
-            <button
-              v-for="preset in ['/home/docker', '/root/projects', '/opt/docker']"
-              :key="preset"
-              @click="addScanPath(preset)"
-              class="px-2 py-0.5 rounded bg-neutral-100 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-300 hover:bg-blue-500/10 hover:text-blue-600 transition-colors"
-            >
-              + {{ preset }}
-            </button>
-          </div>
-
-          <!-- Paths List -->
-          <div class="space-y-2 max-h-56 overflow-y-auto pr-1">
-            <div 
-              v-for="(p, idx) in scanPathsModal.paths" 
-              :key="idx"
-              class="flex items-center justify-between p-2.5 rounded-xl bg-neutral-50 dark:bg-neutral-950/70 border border-neutral-200/60 dark:border-neutral-800/80 text-xs font-mono group"
-            >
-              <div class="flex items-center gap-2 truncate">
-                <Folder class="w-3.5 h-3.5 text-blue-500 flex-shrink-0" />
-                <span class="text-neutral-800 dark:text-neutral-200 truncate">{{ p }}</span>
-              </div>
-              <button
-                @click="removeScanPath(idx)"
-                class="p-1 rounded text-neutral-400 hover:text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-colors"
-                title="删除此目录"
+              <button 
+                @click="scanPathsModal.visible = false"
+                class="p-1 rounded-lg text-neutral-400 hover:text-neutral-700 dark:hover:text-neutral-200"
               >
-                <X class="w-3.5 h-3.5" />
+                <X class="w-4 h-4" />
               </button>
             </div>
-          </div>
 
-          <!-- Footer -->
-          <div class="flex items-center justify-end gap-2 pt-2 border-t border-neutral-100 dark:border-neutral-800/80 font-sans">
-            <button
-              @click="scanPathsModal.visible = false"
-              :disabled="scanPathsModal.saving"
-              class="px-4 py-2 rounded-xl text-xs font-medium bg-neutral-100 hover:bg-neutral-200 dark:bg-neutral-800 dark:hover:bg-neutral-700 text-neutral-700 dark:text-neutral-300 transition-colors btn-interaction disabled:opacity-50"
-            >
-              取消
-            </button>
-            <button
-              @click="handleSaveScanPaths"
-              :disabled="scanPathsModal.saving"
-              class="flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-medium bg-blue-600 hover:bg-blue-700 text-white shadow-sm shadow-blue-600/30 transition-all btn-interaction disabled:opacity-50"
-            >
-              <RefreshCw v-if="scanPathsModal.saving" class="w-3.5 h-3.5 animate-spin" />
-              <span>{{ scanPathsModal.saving ? '保存中...' : '保存并重新扫描' }}</span>
-            </button>
-          </div>
+            <!-- Add Path Input -->
+            <div class="flex items-center gap-2">
+              <div class="relative flex-1">
+                <Folder class="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-neutral-400" />
+                <input
+                  v-model="scanPathsModal.newPath"
+                  @keydown.enter.prevent="addScanPath()"
+                  type="text"
+                  placeholder="输入绝对路径 (如 /home/docker)"
+                  class="w-full pl-9 pr-3 py-2 rounded-xl text-xs font-mono bg-neutral-50 dark:bg-neutral-950 border border-neutral-200 dark:border-neutral-800 text-neutral-900 dark:text-white placeholder:text-neutral-400 focus:outline-none focus:border-blue-500"
+                />
+              </div>
+              <button
+                @click="addScanPath()"
+                class="flex items-center gap-1 px-3.5 py-2 rounded-xl text-xs font-medium bg-neutral-900 dark:bg-neutral-100 text-white dark:text-neutral-900 hover:bg-neutral-800 dark:hover:bg-neutral-200 transition-colors btn-interaction flex-shrink-0"
+              >
+                <Plus class="w-3.5 h-3.5" />
+                <span>添加</span>
+              </button>
+            </div>
 
+            <!-- Quick Presets -->
+            <div class="flex items-center gap-2 flex-wrap text-[11px] font-mono">
+              <span class="text-neutral-400">快捷添加:</span>
+              <button
+                v-for="preset in ['/home/docker', '/root/projects', '/opt/docker']"
+                :key="preset"
+                @click="addScanPath(preset)"
+                class="px-2 py-0.5 rounded bg-neutral-100 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-300 hover:bg-blue-500/10 hover:text-blue-600 transition-colors"
+              >
+                + {{ preset }}
+              </button>
+            </div>
+
+            <!-- Paths List -->
+            <div class="space-y-2 max-h-56 overflow-y-auto pr-1">
+              <div 
+                v-for="(p, idx) in scanPathsModal.paths" 
+                :key="idx"
+                class="flex items-center justify-between p-2.5 rounded-xl bg-neutral-50 dark:bg-neutral-950/70 border border-neutral-200/60 dark:border-neutral-800/80 text-xs font-mono group"
+              >
+                <div class="flex items-center gap-2 truncate">
+                  <Folder class="w-3.5 h-3.5 text-blue-500 flex-shrink-0" />
+                  <span class="text-neutral-800 dark:text-neutral-200 truncate">{{ p }}</span>
+                </div>
+                <button
+                  @click="removeScanPath(idx)"
+                  class="p-1 rounded text-neutral-400 hover:text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-colors"
+                  title="删除此目录"
+                >
+                  <X class="w-3.5 h-3.5" />
+                </button>
+              </div>
+            </div>
+
+            <!-- Footer -->
+            <div class="flex items-center justify-end gap-2 pt-2 border-t border-neutral-100 dark:border-neutral-800/80 font-sans">
+              <button
+                @click="scanPathsModal.visible = false"
+                :disabled="scanPathsModal.saving"
+                class="px-4 py-2 rounded-xl text-xs font-medium bg-neutral-100 hover:bg-neutral-200 dark:bg-neutral-800 dark:hover:bg-neutral-700 text-neutral-700 dark:text-neutral-300 transition-colors btn-interaction disabled:opacity-50"
+              >
+                取消
+              </button>
+              <button
+                @click="handleSaveScanPaths"
+                :disabled="scanPathsModal.saving"
+                class="flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-medium bg-blue-600 hover:bg-blue-700 text-white shadow-sm shadow-blue-600/30 transition-all btn-interaction disabled:opacity-50"
+              >
+                <RefreshCw v-if="scanPathsModal.saving" class="w-3.5 h-3.5 animate-spin" />
+                <span>{{ scanPathsModal.saving ? '保存中...' : '保存并重新扫描' }}</span>
+              </button>
+            </div>
+
+          </div>
         </div>
-      </div>
+      </Transition>
     </Teleport>
 
   </div>

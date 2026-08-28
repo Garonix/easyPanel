@@ -388,12 +388,12 @@ func parseComposeHostPorts(filePath string) []PortMapping {
 					if len(m) >= 3 && m[2] != "" {
 						proto = m[2]
 					}
-					isWeb, sType := collector.ProbePortService(uint32(portU16), proto, filePath)
+					// For offline Compose projects, do NOT probe service type
 					res = append(res, PortMapping{
 						PublicPort:  portU16,
 						Type:        proto,
-						IsWeb:       isWeb,
-						ServiceType: sType,
+						IsWeb:       false,
+						ServiceType: "",
 					})
 				}
 			}
