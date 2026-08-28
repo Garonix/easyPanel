@@ -1,12 +1,12 @@
 [Unit]
-Description=FinalPanel Lightweight Server Ops
+Description=easyPanel Lightweight Server Ops
 After=network.target docker.service
 
 [Service]
 Type=simple
 User=root
 WorkingDirectory=/root/projects/FinalPanel
-ExecStart=/root/projects/FinalPanel/finalpanel -port 9999
+ExecStart=/root/projects/FinalPanel/easypanel -port 9999
 Restart=always
 RestartSec=3
 

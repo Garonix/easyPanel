@@ -8,9 +8,9 @@ import (
 	"strconv"
 	"time"
 
-	"finalpanel/internal/collector"
-	"finalpanel/internal/docker"
-	"finalpanel/internal/terminal"
+	"easypanel/internal/collector"
+	"easypanel/internal/docker"
+	"easypanel/internal/terminal"
 
 	"github.com/gin-gonic/gin"
 )

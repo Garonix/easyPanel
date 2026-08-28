@@ -50,13 +50,14 @@ const hostDisplay = computed(() => {
 })
 
 // Matrix Servers list for dropdown
-const STORAGE_KEY = 'finalpanel_matrix_servers'
+const STORAGE_KEY = 'easypanel_matrix_servers'
+const OLD_STORAGE_KEY = 'finalpanel_matrix_servers'
 const matrixServers = ref([])
 const isDropdownOpen = ref(false)
 
 function loadMatrixServers() {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY)
+    const raw = localStorage.getItem(STORAGE_KEY) || localStorage.getItem(OLD_STORAGE_KEY)
     if (raw) {
       const parsed = JSON.parse(raw)
       if (Array.isArray(parsed)) {
@@ -98,12 +99,14 @@ function handleClickOutside(e) {
 
 onMounted(() => {
   loadMatrixServers()
+  window.addEventListener('easypanel_servers_updated', loadMatrixServers)
   window.addEventListener('finalpanel_servers_updated', loadMatrixServers)
   window.addEventListener('storage', loadMatrixServers)
   window.addEventListener('click', handleClickOutside)
 })
 
 onUnmounted(() => {
+  window.removeEventListener('easypanel_servers_updated', loadMatrixServers)
   window.removeEventListener('finalpanel_servers_updated', loadMatrixServers)
   window.removeEventListener('storage', loadMatrixServers)
   window.removeEventListener('click', handleClickOutside)
@@ -122,7 +125,7 @@ onUnmounted(() => {
           </div>
           <div>
             <div class="flex items-center gap-2">
-              <span class="font-bold text-base tracking-tight text-neutral-900 dark:text-white">FinalPanel</span>
+              <span class="font-bold text-base tracking-tight text-neutral-900 dark:text-white">easyPanel</span>
               <span 
                 class="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-mono font-semibold"
                 :class="isConnected ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20' : 'bg-rose-500/10 text-rose-600 dark:text-rose-400 border border-rose-500/20'"

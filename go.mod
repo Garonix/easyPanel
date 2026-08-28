@@ -1,4 +1,4 @@
-module finalpanel
+module easypanel
 
 go 1.25.0
 

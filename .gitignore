@@ -1,12 +1,18 @@
 # Binaries & Logs
+easypanel
+easypanel.log
 finalpanel
 finalpanel.log
 *.log
+release/
 
 # Frontend build & dependencies
 web/node_modules/
 web/dist/
 .vite/
+
+# Configs & runtime data
+docker_scan_paths.json
 
 # IDE & OS
 .vscode/

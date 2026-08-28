@@ -1012,7 +1012,7 @@ onUnmounted(() => {
                     Compose 项目扫描目录
                   </h3>
                   <p class="text-xs text-neutral-400 mt-0.5">
-                    FinalPanel 会自动遍历这些根目录以纳管所有已上线或未上线的 Compose 栈
+                    easyPanel 会自动遍历这些根目录以纳管所有已上线或未上线的 Compose 栈
                   </p>
                 </div>
               </div>

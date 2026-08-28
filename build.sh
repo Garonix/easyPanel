@@ -6,8 +6,8 @@ cd web
 npm run build
 cd ..
 
-echo "==> 2. Compiling Single Go Binary (finalpanel)..."
-go build -ldflags="-s -w" -o finalpanel ./cmd/server
+echo "==> 2. Compiling Single Go Binary (easypanel)..."
+go build -ldflags="-s -w" -o easypanel ./cmd/server
 
-echo "==> Done! Binary created at ./finalpanel"
-ls -lh finalpanel
+echo "==> Done! Binary created at ./easypanel"
+ls -lh easypanel

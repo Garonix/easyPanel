@@ -1,0 +1,109 @@
+name: Release & Build
+
+on:
+  push:
+    tags:
+      - 'v*'
+    branches:
+      - master
+      - main
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release Tag (e.g. v1.0.0)'
+        required: false
+        default: ''
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release:
+    name: Build & Release
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: 'npm'
+          cache-dependency-path: web/package.json
+
+      - name: Build Web Frontend
+        run: |
+          cd web
+          npm ci
+          npm run build
+          cd ..
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.23'
+          cache: true
+
+      - name: Cross Compile Binaries
+        run: |
+          mkdir -p release
+          VERSION="${{ github.ref_name }}"
+          if [ -z "$VERSION" ] || [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            VERSION="${{ github.event.inputs.tag }}"
+          fi
+          if [ -z "$VERSION" ] || [ "$VERSION" = "master" ] || [ "$VERSION" = "main" ]; then
+            VERSION="v0.1.0"
+          fi
+
+          LDFLAGS="-s -w"
+
+          echo "Building for Linux AMD64..."
+          CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -ldflags="$LDFLAGS" -o release/easypanel-linux-amd64 ./cmd/server
+
+          echo "Building for Linux ARM64..."
+          CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -ldflags="$LDFLAGS" -o release/easypanel-linux-arm64 ./cmd/server
+
+          echo "Building for Linux ARMv7..."
+          CGO_ENABLED=0 GOOS=linux GOARCH=arm GOARM=7 go build -ldflags="$LDFLAGS" -o release/easypanel-linux-armv7 ./cmd/server
+
+          echo "Building for Darwin ARM64..."
+          CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go build -ldflags="$LDFLAGS" -o release/easypanel-darwin-arm64 ./cmd/server
+
+          echo "Building for Darwin AMD64..."
+          CGO_ENABLED=0 GOOS=darwin GOARCH=amd64 go build -ldflags="$LDFLAGS" -o release/easypanel-darwin-amd64 ./cmd/server
+
+          # Generate tarballs
+          cd release
+          for f in easypanel-*; do
+            tar -czvf "${f}.tar.gz" "$f"
+          done
+          sha256sum * > checksums.txt
+          cd ..
+
+      - name: Upload Build Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: easypanel-binaries
+          path: release/
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v') || github.event.inputs.tag != ''
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.ref_name || github.event.inputs.tag }}
+          name: easyPanel ${{ github.ref_name || github.event.inputs.tag }}
+          draft: false
+          prerelease: false
+          generate_release_notes: true
+          files: |
+            release/easypanel-linux-amd64
+            release/easypanel-linux-arm64
+            release/easypanel-linux-armv7
+            release/easypanel-darwin-arm64
+            release/easypanel-darwin-amd64
+            release/*.tar.gz
+            release/checksums.txt

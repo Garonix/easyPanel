@@ -25,14 +25,14 @@ function initTerminalState() {
 
 function toggleTerminal() {
   isTerminalOpen.value = !isTerminalOpen.value
-  localStorage.setItem('finalpanel_terminal_open', String(isTerminalOpen.value))
+  localStorage.setItem('easypanel_terminal_open', String(isTerminalOpen.value))
 }
 
 // Dark Mode
 const isDarkMode = ref(true)
 
 function initTheme() {
-  const saved = localStorage.getItem('finalpanel_theme')
+  const saved = localStorage.getItem('easypanel_theme') || localStorage.getItem('finalpanel_theme')
   if (saved) {
     isDarkMode.value = saved === 'dark'
   } else {
@@ -43,7 +43,7 @@ function initTheme() {
 
 function toggleTheme() {
   isDarkMode.value = !isDarkMode.value
-  localStorage.setItem('finalpanel_theme', isDarkMode.value ? 'dark' : 'light')
+  localStorage.setItem('easypanel_theme', isDarkMode.value ? 'dark' : 'light')
   applyTheme()
 }
 
@@ -229,7 +229,7 @@ onUnmounted(() => {
       <!-- Footer at the bottom of the right pane -->
       <footer class="border-t border-neutral-200 dark:border-neutral-800/80 py-3.5 text-center text-xs text-neutral-400 font-mono flex-shrink-0 bg-white/50 dark:bg-neutral-950/50">
         <div class="max-w-7xl mx-auto px-4 flex flex-col sm:flex-row items-center justify-between gap-2">
-          <span>FinalPanel · 极简轻量运维面板</span>
+          <span>easyPanel · 极简轻量运维面板</span>
           <span class="text-[11px] text-neutral-400">快捷键: 1 概览 · 2 进程与端口 · 3 Docker · 4 服务器矩阵 · ` 终端</span>
         </div>
       </footer>

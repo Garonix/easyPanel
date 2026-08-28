@@ -10,7 +10,7 @@ import (
 	"os/exec"
 	"sync"
 
-	"finalpanel/internal/docker"
+	"easypanel/internal/docker"
 
 	"github.com/creack/pty"
 	"github.com/docker/docker/api/types/container"

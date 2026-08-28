@@ -22,7 +22,8 @@ import { formatBytes } from '../api/client'
 
 const emit = defineEmits(['notify'])
 
-const STORAGE_KEY = 'finalpanel_matrix_servers'
+const STORAGE_KEY = 'easypanel_matrix_servers'
+const OLD_STORAGE_KEY = 'finalpanel_matrix_servers'
 
 // Servers list in localStorage
 const servers = ref([])
@@ -63,7 +64,7 @@ function getDefaultServers() {
 
 function loadServers() {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY)
+    const raw = localStorage.getItem(STORAGE_KEY) || localStorage.getItem(OLD_STORAGE_KEY)
     if (raw) {
       const parsed = JSON.parse(raw)
       if (Array.isArray(parsed) && parsed.length > 0) {
@@ -81,6 +82,7 @@ function loadServers() {
 function saveServers() {
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(servers.value))
+    window.dispatchEvent(new Event('easypanel_servers_updated'))
     window.dispatchEvent(new Event('finalpanel_servers_updated'))
   } catch (e) {
     console.error('Failed to save matrix servers:', e)
@@ -272,7 +274,7 @@ async function testConnection() {
     testState.value = {
       loading: false,
       success: true,
-      message: `连接成功! 延迟: ${rtt}ms (${data.host?.hostname || 'FinalPanel 节点'})`
+      message: `连接成功! 延迟: ${rtt}ms (${data.host?.hostname || 'easyPanel 节点'})`
     }
   } catch (err) {
     clearTimeout(timeoutId)

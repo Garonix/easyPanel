@@ -9,8 +9,8 @@ import (
 	"net/http"
 	"strings"
 
-	"finalpanel/internal/api"
-	"finalpanel/web"
+	"easypanel/internal/api"
+	"easypanel/web"
 
 	"github.com/gin-gonic/gin"
 )
@@ -42,7 +42,7 @@ func main() {
 	ips := getLocalIPs()
 
 	log.Printf("==================================================")
-	log.Printf("FinalPanel 服务已就绪:")
+	log.Printf("easyPanel 服务已就绪:")
 	log.Printf("本机访问: http://127.0.0.1:%d", *port)
 	for _, ip := range ips {
 		log.Printf("局域网访问: http://%s:%d", ip, *port)
@@ -99,7 +99,7 @@ func setupFrontend(r *gin.Engine) {
 				c.JSON(http.StatusNotFound, gin.H{"error": "API route not found"})
 				return
 			}
-			c.String(http.StatusOK, "FinalPanel: Frontend dist not available.")
+			c.String(http.StatusOK, "easyPanel: Frontend dist not available.")
 		})
 		return
 	}
@@ -132,6 +132,6 @@ func setupFrontend(r *gin.Engine) {
 			return
 		}
 
-		c.String(http.StatusOK, "FinalPanel API is running.")
+		c.String(http.StatusOK, "easyPanel API is running.")
 	})
 }

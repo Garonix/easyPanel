@@ -17,21 +17,30 @@ import (
 	"github.com/docker/docker/api/types/container"
 	"github.com/docker/docker/client"
 
-	"finalpanel/internal/collector"
+	"easypanel/internal/collector"
 )
 
 var (
 	scanPathsLock sync.RWMutex
 	scanPaths     = []string{"/home/docker", "/root/projects"}
-	configPath    = "/root/projects/FinalPanel/docker_scan_paths.json"
 )
+
+func getConfigPath() string {
+	if p := os.Getenv("EASYPANEL_SCAN_PATHS_FILE"); p != "" {
+		return p
+	}
+	if _, err := os.Stat("/etc/easypanel"); err == nil {
+		return "/etc/easypanel/docker_scan_paths.json"
+	}
+	return "docker_scan_paths.json"
+}
 
 func init() {
 	loadScanPaths()
 }
 
 func loadScanPaths() {
-	data, err := os.ReadFile(configPath)
+	data, err := os.ReadFile(getConfigPath())
 	if err == nil {
 		var paths []string
 		if err := json.Unmarshal(data, &paths); err == nil && len(paths) > 0 {
@@ -65,7 +74,7 @@ func SetScanPaths(paths []string) error {
 	scanPaths = cleaned
 	data, err := json.MarshalIndent(cleaned, "", "  ")
 	if err == nil {
-		_ = os.WriteFile(configPath, data, 0644)
+		_ = os.WriteFile(getConfigPath(), data, 0644)
 	}
 	return nil
 }
