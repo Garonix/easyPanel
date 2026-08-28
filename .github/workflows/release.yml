@@ -5,7 +5,6 @@ on:
     tags:
       - 'v*'
     branches:
-      - master
       - main
   workflow_dispatch:
     inputs:
@@ -19,7 +18,7 @@ permissions:
 
 jobs:
   build-and-release:
-    name: Build & Release
+    name: Build Multi-Arch & Publish Release
     runs-on: ubuntu-latest
 
     steps:
@@ -31,7 +30,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
           cache: 'npm'
           cache-dependency-path: web/package.json
 
@@ -48,56 +47,66 @@ jobs:
           go-version: '1.23'
           cache: true
 
-      - name: Cross Compile Binaries
+      - name: Cross Compile All Target Platforms
         run: |
           mkdir -p release
-          VERSION="${{ github.ref_name }}"
-          if [ -z "$VERSION" ] || [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            VERSION="${{ github.event.inputs.tag }}"
+          
+          TAG_NAME="${{ github.ref_name }}"
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ -n "${{ github.event.inputs.tag }}" ]; then
+            TAG_NAME="${{ github.event.inputs.tag }}"
           fi
-          if [ -z "$VERSION" ] || [ "$VERSION" = "master" ] || [ "$VERSION" = "main" ]; then
-            VERSION="v0.1.0"
+          if [ -z "$TAG_NAME" ] || [ "$TAG_NAME" = "main" ]; then
+            TAG_NAME="latest"
           fi
 
-          LDFLAGS="-s -w"
+          LDFLAGS="-s -w -X main.version=${TAG_NAME}"
 
-          echo "Building for Linux AMD64..."
+          echo "1. Building for Linux AMD64 (x86_64)..."
           CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -ldflags="$LDFLAGS" -o release/easypanel-linux-amd64 ./cmd/server
 
-          echo "Building for Linux ARM64..."
+          echo "2. Building for Linux ARM64 (aarch64)..."
           CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -ldflags="$LDFLAGS" -o release/easypanel-linux-arm64 ./cmd/server
 
-          echo "Building for Linux ARMv7..."
+          echo "3. Building for Linux ARMv7..."
           CGO_ENABLED=0 GOOS=linux GOARCH=arm GOARM=7 go build -ldflags="$LDFLAGS" -o release/easypanel-linux-armv7 ./cmd/server
 
-          echo "Building for Darwin ARM64..."
+          echo "4. Building for Darwin ARM64 (Apple Silicon)..."
           CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go build -ldflags="$LDFLAGS" -o release/easypanel-darwin-arm64 ./cmd/server
 
-          echo "Building for Darwin AMD64..."
+          echo "5. Building for Darwin AMD64 (Intel Mac)..."
           CGO_ENABLED=0 GOOS=darwin GOARCH=amd64 go build -ldflags="$LDFLAGS" -o release/easypanel-darwin-amd64 ./cmd/server
 
-          # Generate tarballs
+          echo "6. Building for Windows AMD64..."
+          CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -ldflags="$LDFLAGS" -o release/easypanel-windows-amd64.exe ./cmd/server
+
+          # Generate Compressed Archives & Checksums
           cd release
-          for f in easypanel-*; do
-            tar -czvf "${f}.tar.gz" "$f"
+          for f in easypanel-linux-* easypanel-darwin-*; do
+            if [ -f "$f" ]; then
+              tar -czvf "${f}.tar.gz" "$f"
+            fi
           done
+
+          if [ -f "easypanel-windows-amd64.exe" ]; then
+            zip -9 "easypanel-windows-amd64.zip" "easypanel-windows-amd64.exe"
+          fi
+
           sha256sum * > checksums.txt
           cd ..
 
       - name: Upload Build Artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: easypanel-binaries
+          name: easypanel-all-platforms
           path: release/
 
       - name: Publish GitHub Release
-        if: startsWith(github.ref, 'refs/tags/v') || github.event.inputs.tag != ''
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ github.ref_name || github.event.inputs.tag }}
-          name: easyPanel ${{ github.ref_name || github.event.inputs.tag }}
+          tag_name: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || (github.event.inputs.tag != '' && github.event.inputs.tag || 'latest') }}
+          name: ${{ startsWith(github.ref, 'refs/tags/v') && format('easyPanel {0}', github.ref_name) || (github.event.inputs.tag != '' && format('easyPanel {0}', github.event.inputs.tag) || 'easyPanel Latest') }}
           draft: false
-          prerelease: false
+          prerelease: ${{ !startsWith(github.ref, 'refs/tags/v') }}
           generate_release_notes: true
           files: |
             release/easypanel-linux-amd64
@@ -105,5 +114,7 @@ jobs:
             release/easypanel-linux-armv7
             release/easypanel-darwin-arm64
             release/easypanel-darwin-amd64
+            release/easypanel-windows-amd64.exe
             release/*.tar.gz
+            release/*.zip
             release/checksums.txt

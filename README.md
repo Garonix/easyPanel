@@ -24,7 +24,7 @@ easyPanel 是一款面向 Linux 服务器与 Docker 容器的极简、轻量级�
 在 Linux 服务器（支持 x86_64、ARM64、ARMv7 等主流架构）上以 root 身份执行以下命令：
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/Garonix/easyPanel/master/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/Garonix/easyPanel/main/install.sh | bash
 ```
 
 安装脚本将自动完成以下操作：
@@ -71,7 +71,7 @@ easypanel-ctl logs       # 实时日志
 如需完全卸载，请执行：
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/Garonix/easyPanel/master/install.sh | bash -s -- uninstall
+curl -fsSL https://raw.githubusercontent.com/Garonix/easyPanel/main/install.sh | bash -s -- uninstall
 ```
 
 ---
@@ -94,7 +94,10 @@ cd ..
 # 3. 编译 Go 单二进制文件
 go build -ldflags="-s -w" -o easypanel ./cmd/server
 
-# 4. 直接启动运行 (指定自定义端口)
+# 4. 使用综合管理脚本启动运行 (支持自定义端口)
+./easypanel.sh start 9999
+
+# 或直接运行二进制
 ./easypanel -port 9999
 ```
 
