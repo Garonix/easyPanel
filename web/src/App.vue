@@ -185,6 +185,7 @@ onUnmounted(() => {
         :isDarkMode="isDarkMode"
         :isConnected="isConnected"
         @toggleTheme="toggleTheme"
+        @notify="showNotification"
       />
 
       <!-- Scrollable Main Content Area -->

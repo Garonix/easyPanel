@@ -157,3 +157,27 @@ export function formatUptime(seconds) {
   if (hours > 0) return `${hours}小时 ${minutes}分`
   return `${minutes}分钟`
 }
+
+// Settings API
+export async function fetchSettings() {
+  const res = await fetch(`${API_BASE}/system/settings`)
+  if (!res.ok) throw new Error('Failed to fetch settings')
+  return res.json()
+}
+
+export async function checkPortAvailability(port) {
+  const res = await fetch(`${API_BASE}/system/settings/check-port?port=${port}`)
+  if (!res.ok) throw new Error('Failed to check port')
+  return res.json()
+}
+
+export async function updatePanelPort(port) {
+  const res = await fetch(`${API_BASE}/system/settings/port`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ port: Number(port) })
+  })
+  const data = await res.json()
+  if (!res.ok) throw new Error(data.error || 'Failed to update port')
+  return data
+}

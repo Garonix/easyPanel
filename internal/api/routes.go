@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"easypanel/internal/collector"
+	"easypanel/internal/config"
 	"easypanel/internal/docker"
 	"easypanel/internal/terminal"
 
@@ -22,6 +23,9 @@ func SetupRouter(r *gin.Engine) {
 		api.GET("/system/overview", handleSystemOverview)
 		api.GET("/system/stats", handleSystemOverview)
 		api.GET("/system/stream", handleSystemStream)
+		api.GET("/system/settings", handleGetSettings)
+		api.GET("/system/settings/check-port", handleCheckPort)
+		api.POST("/system/settings/port", handleUpdatePort)
 
 		// Ports
 		api.GET("/ports", handleGetPorts)
@@ -409,5 +413,60 @@ func handleSetDockerScanPaths(c *gin.Context) {
 	}
 
 	c.JSON(http.StatusOK, gin.H{"message": "扫描路径已保存", "paths": docker.GetScanPaths()})
+}
+
+func handleGetSettings(c *gin.Context) {
+	c.JSON(http.StatusOK, gin.H{
+		"port": config.GetCurrentPort(),
+	})
+}
+
+func handleCheckPort(c *gin.Context) {
+	portStr := c.Query("port")
+	port, err := strconv.Atoi(portStr)
+	if err != nil || port <= 0 || port > 65535 {
+		c.JSON(http.StatusBadRequest, gin.H{"available": false, "error": "无效的端口号 (必须在 1-65535 之间)"})
+		return
+	}
+
+	if port == config.GetCurrentPort() {
+		c.JSON(http.StatusOK, gin.H{"available": true, "message": "当前面板正在使用的端口"})
+		return
+	}
+
+	if err := config.CheckPortAvailable(port); err != nil {
+		c.JSON(http.StatusOK, gin.H{"available": false, "error": err.Error()})
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{"available": true, "message": fmt.Sprintf("端口 %d 空闲可用", port)})
+}
+
+type UpdatePortRequest struct {
+	Port int `json:"port" binding:"required"`
+}
+
+func handleUpdatePort(c *gin.Context) {
+	var req UpdatePortRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "请提供合法的端口号"})
+		return
+	}
+
+	if req.Port <= 0 || req.Port > 65535 {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "端口号必须在 1-65535 之间"})
+		return
+	}
+
+	if err := config.UpdatePortAndRestart(req.Port); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"success": true,
+		"message": fmt.Sprintf("端口已成功更新为 %d，服务正在重启...", req.Port),
+		"port":    req.Port,
+	})
 }
 

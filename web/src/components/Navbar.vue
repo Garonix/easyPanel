@@ -13,8 +13,10 @@ import {
   LayoutGrid,
   ChevronDown,
   ExternalLink,
-  Plus
+  Plus,
+  Settings
 } from 'lucide-vue-next'
+import SettingsModal from './SettingsModal.vue'
 
 const props = defineProps({
   currentTab: {
@@ -35,7 +37,8 @@ const props = defineProps({
   }
 })
 
-const emit = defineEmits(['update:currentTab', 'toggleTheme'])
+const emit = defineEmits(['update:currentTab', 'toggleTheme', 'notify'])
+const isSettingsOpen = ref(false)
 
 const tabs = [
   { id: 'dashboard', label: '硬件概览', icon: Activity },
@@ -231,8 +234,24 @@ onUnmounted(() => {
           <Sun v-if="isDarkMode" class="w-4 h-4 text-amber-400 transition-transform duration-200 rotate-0 hover:rotate-45" />
           <Moon v-else class="w-4 h-4 text-neutral-700 transition-transform duration-200 rotate-0 hover:-rotate-12" />
         </button>
+
+        <!-- Settings toggle -->
+        <button
+          @click="isSettingsOpen = true"
+          class="p-2 rounded-lg text-neutral-500 hover:text-neutral-900 dark:text-neutral-400 dark:hover:text-white hover:bg-neutral-100 dark:hover:bg-neutral-900 border border-neutral-200/60 dark:border-neutral-800/60 transition-all duration-150 btn-interaction cursor-pointer"
+          title="面板设置 (修改端口)"
+        >
+          <Settings class="w-4 h-4" />
+        </button>
       </div>
     </div>
+
+    <!-- Settings Modal -->
+    <SettingsModal 
+      :isOpen="isSettingsOpen" 
+      @close="isSettingsOpen = false" 
+      @notify="(n) => emit('notify', n)" 
+    />
 
     <!-- Mobile Subnav -->
     <div class="md:hidden flex items-center justify-around px-2 py-2 border-t border-neutral-200 dark:border-neutral-800 bg-neutral-50/90 dark:bg-neutral-900/90">

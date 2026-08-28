@@ -10,16 +10,19 @@ import (
 	"strings"
 
 	"easypanel/internal/api"
+	"easypanel/internal/config"
 	"easypanel/web"
 
 	"github.com/gin-gonic/gin"
 )
 
 func main() {
-	port := flag.Int("port", 9999, "Web server port")
+	flagPort := flag.Int("port", 9999, "Web server port")
 	host := flag.String("host", "0.0.0.0", "Web server bind address (0.0.0.0 for LAN access)")
 	mode := flag.String("mode", "release", "Gin mode (debug or release)")
 	flag.Parse()
+
+	actualPort := config.LoadConfig(*flagPort)
 
 	if *mode == "release" {
 		gin.SetMode(gin.ReleaseMode)
@@ -38,14 +41,14 @@ func main() {
 	// Serve Frontend
 	setupFrontend(r)
 
-	addr := fmt.Sprintf("%s:%d", *host, *port)
+	addr := fmt.Sprintf("%s:%d", *host, actualPort)
 	ips := getLocalIPs()
 
 	log.Printf("==================================================")
 	log.Printf("easyPanel 服务已就绪:")
-	log.Printf("本机访问: http://127.0.0.1:%d", *port)
+	log.Printf("本机访问: http://127.0.0.1:%d", actualPort)
 	for _, ip := range ips {
-		log.Printf("局域网访问: http://%s:%d", ip, *port)
+		log.Printf("局域网访问: http://%s:%d", ip, actualPort)
 	}
 	log.Printf("==================================================")
 
