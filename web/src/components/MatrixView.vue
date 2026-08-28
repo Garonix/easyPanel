@@ -9,7 +9,6 @@ import {
   Cpu, 
   HardDrive, 
   Boxes, 
-  Clock, 
   Trash2, 
   Edit3, 
   Copy, 
@@ -17,8 +16,6 @@ import {
   AlertCircle, 
   UploadCloud, 
   Radio,
-  Gauge,
-  Terminal as TerminalIcon,
   X
 } from 'lucide-vue-next'
 import { formatBytes } from '../api/client'
@@ -323,13 +320,24 @@ function handleSaveServer() {
   refreshAllServers()
 }
 
-function deleteServer(server) {
-  if (confirm(`确定要移除服务器「${server.name}」吗？`)) {
-    servers.value = servers.value.filter(s => s.id !== server.id)
-    delete metricsMap.value[server.id]
-    saveServers()
-    emit('notify', { message: `已移除服务器「${server.name}」`, type: 'info' })
-  }
+// Delete confirmation modal state
+const showDeleteModal = ref(false)
+const serverToDelete = ref(null)
+
+function promptDeleteServer(server) {
+  serverToDelete.value = server
+  showDeleteModal.value = true
+}
+
+function confirmDeleteServer() {
+  if (!serverToDelete.value) return
+  const s = serverToDelete.value
+  servers.value = servers.value.filter(item => item.id !== s.id)
+  delete metricsMap.value[s.id]
+  saveServers()
+  showDeleteModal.value = false
+  emit('notify', { message: `已移除服务器「${s.name}」`, type: 'info' })
+  serverToDelete.value = null
 }
 
 function jumpToServer(server) {
@@ -367,16 +375,6 @@ function handleImportJson() {
   } catch (e) {
     alert('JSON 解析错误：' + e.message)
   }
-}
-
-function formatUptime(seconds) {
-  if (!seconds) return '-'
-  const d = Math.floor(seconds / (3600 * 24))
-  const h = Math.floor((seconds % (3600 * 24)) / 3600)
-  const m = Math.floor((seconds % 3600) / 60)
-  if (d > 0) return `${d}天 ${h}时`
-  if (h > 0) return `${h}时 ${m}分`
-  return `${m}分`
 }
 
 onMounted(() => {
@@ -504,7 +502,7 @@ onUnmounted(() => {
           <!-- Table Header -->
           <thead class="bg-neutral-50/80 dark:bg-neutral-950/80 text-neutral-400 font-medium border-b border-neutral-200 dark:border-neutral-800 whitespace-nowrap">
             <tr>
-              <th class="py-3 px-4 min-w-[200px]">
+              <th class="py-3 px-4 min-w-[220px]">
                 <div class="flex items-center gap-1.5">
                   <Server class="w-3.5 h-3.5 text-neutral-400" />
                   <span>服务器节点</span>
@@ -516,37 +514,31 @@ onUnmounted(() => {
                   <span>网络状态</span>
                 </div>
               </th>
-              <th class="py-3 px-4 w-40">
+              <th class="py-3 px-4 w-44">
                 <div class="flex items-center gap-1.5">
                   <Cpu class="w-3.5 h-3.5 text-purple-500" />
                   <span>CPU 负载</span>
                 </div>
               </th>
-              <th class="py-3 px-4 w-48">
+              <th class="py-3 px-4 w-52">
                 <div class="flex items-center gap-1.5">
                   <Activity class="w-3.5 h-3.5 text-blue-500" />
                   <span>内存用量</span>
                 </div>
               </th>
-              <th class="py-3 px-4 w-44">
+              <th class="py-3 px-4 w-48">
                 <div class="flex items-center gap-1.5">
                   <HardDrive class="w-3.5 h-3.5 text-emerald-500" />
                   <span>磁盘占用</span>
                 </div>
               </th>
-              <th class="py-3 px-4 w-32">
+              <th class="py-3 px-4 w-36">
                 <div class="flex items-center gap-1.5">
                   <Boxes class="w-3.5 h-3.5 text-amber-500" />
                   <span>Docker 容器</span>
                 </div>
               </th>
-              <th class="py-3 px-4 w-36">
-                <div class="flex items-center gap-1.5">
-                  <Clock class="w-3.5 h-3.5 text-neutral-400" />
-                  <span>负载 / 运行时长</span>
-                </div>
-              </th>
-              <th class="py-3 px-4 text-right w-28">操作</th>
+              <th class="py-3 px-4 text-right w-24">操作</th>
             </tr>
           </thead>
 
@@ -558,20 +550,28 @@ onUnmounted(() => {
               class="hover:bg-neutral-50/80 dark:hover:bg-neutral-800/30 transition-colors group"
               :class="{ 'opacity-70 bg-neutral-50/30 dark:bg-neutral-900/30': !metricsMap[server.id]?.online && !metricsMap[server.id]?.loading }"
             >
-              <!-- 1. Server Node Name & Info -->
+              <!-- 1. Server Node Name & Clickable Link -->
               <td class="py-3 px-4 font-sans">
                 <div class="flex items-center gap-2.5">
                   <div 
-                    class="w-8 h-8 rounded-lg flex items-center justify-center flex-shrink-0 transition-colors"
-                    :class="metricsMap[server.id]?.online ? 'bg-indigo-500/10 text-indigo-600 dark:text-indigo-400' : 'bg-neutral-200 dark:bg-neutral-800 text-neutral-400'"
+                    @click="jumpToServer(server)"
+                    class="w-8 h-8 rounded-lg flex items-center justify-center flex-shrink-0 transition-colors cursor-pointer"
+                    :class="metricsMap[server.id]?.online ? 'bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 hover:bg-indigo-500/20' : 'bg-neutral-200 dark:bg-neutral-800 text-neutral-400'"
+                    :title="`在新标签页打开 ${server.name}`"
                   >
                     <Server class="w-4 h-4" />
                   </div>
                   <div class="min-w-0">
                     <div class="flex items-center gap-1.5 flex-wrap">
-                      <span class="font-bold text-neutral-900 dark:text-white truncate" :title="server.name">
-                        {{ server.name }}
-                      </span>
+                      <!-- Clickable Node Name with hover effect -->
+                      <button 
+                        @click="jumpToServer(server)"
+                        class="font-bold text-neutral-900 dark:text-white truncate hover:text-indigo-600 dark:hover:text-indigo-400 transition-colors flex items-center gap-1 group/name cursor-pointer text-left" 
+                        :title="`点击在新标签页直达「${server.name}」`"
+                      >
+                        <span class="hover:underline">{{ server.name }}</span>
+                        <ExternalLink class="w-3 h-3 text-neutral-400 opacity-40 group-hover/name:opacity-100 transition-opacity flex-shrink-0" />
+                      </button>
                       <span 
                         v-if="server.isLocal"
                         class="px-1.5 py-0.2 rounded text-[10px] font-mono font-semibold bg-neutral-200 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-400 border border-neutral-300/40 dark:border-neutral-700/40"
@@ -698,46 +698,23 @@ onUnmounted(() => {
                 <span v-else class="text-neutral-400">-</span>
               </td>
 
-              <!-- 7. Load & Uptime -->
-              <td class="py-3 px-4 whitespace-nowrap">
-                <div v-if="metricsMap[server.id]?.online" class="text-[11px] leading-tight">
-                  <div v-if="metricsMap[server.id]?.host?.load1 !== undefined" class="text-neutral-700 dark:text-neutral-300">
-                    负载: {{ metricsMap[server.id].host.load1?.toFixed(2) }}
-                  </div>
-                  <div v-if="metricsMap[server.id]?.host?.uptime" class="text-neutral-400 text-[10px] mt-0.5">
-                    {{ formatUptime(metricsMap[server.id].host.uptime) }}
-                  </div>
-                </div>
-                <span v-else class="text-neutral-400">-</span>
-              </td>
-
-              <!-- 8. Actions -->
+              <!-- 7. Actions (Edit & Delete with Confirmation) -->
               <td class="py-3 px-4 text-right font-sans whitespace-nowrap">
                 <div class="flex items-center justify-end gap-1">
-                  <!-- Direct Jump Button -->
-                  <button
-                    @click="jumpToServer(server)"
-                    class="p-1.5 rounded-lg text-indigo-600 dark:text-indigo-400 hover:bg-indigo-50 dark:hover:bg-indigo-950/50 transition-colors"
-                    title="在浏览器新标签页直达管理"
-                  >
-                    <ExternalLink class="w-3.5 h-3.5" />
-                  </button>
-
                   <!-- Edit Button -->
                   <button
                     @click="openAddServerModal(server)"
-                    class="p-1.5 rounded-lg text-neutral-400 hover:text-neutral-700 dark:hover:text-neutral-200 hover:bg-neutral-100 dark:hover:bg-neutral-800 transition-colors"
-                    title="编辑节点"
+                    class="p-1.5 rounded-lg text-neutral-500 hover:text-neutral-800 dark:text-neutral-400 dark:hover:text-neutral-100 hover:bg-neutral-100 dark:hover:bg-neutral-800 transition-colors"
+                    title="编辑节点配置"
                   >
                     <Edit3 class="w-3.5 h-3.5" />
                   </button>
 
                   <!-- Delete Button -->
                   <button
-                    v-if="!server.isLocal"
-                    @click="deleteServer(server)"
+                    @click="promptDeleteServer(server)"
                     class="p-1.5 rounded-lg text-neutral-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950 transition-colors"
-                    title="移除节点"
+                    title="移除此服务器节点"
                   >
                     <Trash2 class="w-3.5 h-3.5" />
                   </button>
@@ -748,6 +725,55 @@ onUnmounted(() => {
         </table>
       </div>
     </div>
+
+    <!-- Modal 3: Delete Server Confirmation Modal -->
+    <Teleport to="body">
+      <Transition
+        enter-active-class="transition duration-200 ease-out"
+        enter-from-class="opacity-0 scale-95"
+        enter-to-class="opacity-100 scale-100"
+        leave-active-class="transition duration-150 ease-in"
+        leave-from-class="opacity-100 scale-100"
+        leave-to-class="opacity-0 scale-95"
+      >
+        <div v-if="showDeleteModal" class="fixed inset-0 z-50 flex items-center justify-center p-4">
+          <div class="fixed inset-0 bg-black/60 backdrop-blur-sm" @click="showDeleteModal = false"></div>
+
+          <div class="relative w-full max-w-sm card-base bg-white dark:bg-neutral-900 p-6 shadow-2xl border border-neutral-200 dark:border-neutral-800 rounded-2xl z-10 font-sans">
+            <div class="flex items-center gap-3 text-rose-600 dark:text-rose-400 mb-3">
+              <div class="w-10 h-10 rounded-full bg-rose-500/10 flex items-center justify-center flex-shrink-0">
+                <Trash2 class="w-5 h-5" />
+              </div>
+              <div>
+                <h3 class="font-bold text-sm text-neutral-900 dark:text-white">移除服务器节点</h3>
+                <p class="text-xs text-neutral-500 dark:text-neutral-400 font-mono mt-0.5 truncate max-w-[200px]">{{ serverToDelete?.name }}</p>
+              </div>
+            </div>
+
+            <p class="text-xs text-neutral-600 dark:text-neutral-300 leading-relaxed">
+              确定要从服务器矩阵中移除该节点吗？移除后将不再在大屏中监测该节点，但不会影响服务器本身的正常运行。
+            </p>
+
+            <div class="flex items-center justify-end gap-2 mt-5 pt-3 border-t border-neutral-100 dark:border-neutral-800">
+              <button
+                type="button"
+                @click="showDeleteModal = false"
+                class="px-3.5 py-1.5 rounded-lg text-xs text-neutral-600 dark:text-neutral-300 hover:bg-neutral-100 dark:hover:bg-neutral-800 transition-colors"
+              >
+                取消
+              </button>
+              <button
+                type="button"
+                @click="confirmDeleteServer"
+                class="px-4 py-1.5 rounded-lg text-xs bg-rose-600 hover:bg-rose-500 text-white font-semibold shadow-sm transition-colors"
+              >
+                确认移除
+              </button>
+            </div>
+          </div>
+        </div>
+      </Transition>
+    </Teleport>
 
     <!-- Empty State -->
     <div v-if="servers.length === 0" class="card-base p-12 text-center">
