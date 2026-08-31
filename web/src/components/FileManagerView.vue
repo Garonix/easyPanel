@@ -91,15 +91,29 @@ const fileTypeBadge = computed(() => {
 
 function getColumnStyle(totalCols) {
   if (totalCols === 1) {
-    return { width: '100%', flex: '1 1 100%' }
+    return { width: '100%', flex: '0 0 100%' }
   }
   if (totalCols === 2) {
-    return { width: '50%', flex: '0 0 50%', minWidth: '300px' }
+    return { width: '50%', flex: '0 0 50%' }
   }
   if (totalCols === 3) {
-    return { width: '33.333333%', flex: '0 0 33.333333%', minWidth: '240px' }
+    return { width: '33.333333%', flex: '0 0 33.333333%' }
   }
-  return { width: '25%', flex: '0 0 25%', minWidth: '220px' }
+  return { width: '25%', flex: '0 0 25%' }
+}
+
+function scrollToLatestColumn() {
+  nextTick(() => {
+    setTimeout(() => {
+      const el = columnsContainerRef.value?.$el || columnsContainerRef.value
+      if (el && typeof el.scrollTo === 'function') {
+        el.scrollTo({
+          left: el.scrollWidth,
+          behavior: 'smooth'
+        })
+      }
+    }, 50)
+  })
 }
 
 // Modals
@@ -188,15 +202,7 @@ async function openColumn(path, index) {
     if (columns.value[targetIndex]) {
       columns.value[targetIndex].loading = false
     }
-    // Smooth auto scroll to the right
-    nextTick(() => {
-      if (columnsContainerRef.value) {
-        columnsContainerRef.value.scrollTo({
-          left: columnsContainerRef.value.scrollWidth,
-          behavior: 'smooth'
-        })
-      }
-    })
+    scrollToLatestColumn()
   }
 }
 
