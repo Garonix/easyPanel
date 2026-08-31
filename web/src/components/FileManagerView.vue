@@ -27,7 +27,16 @@ import {
   HardDrive,
   Sliders,
   Archive,
-  Code
+  Code,
+  Image,
+  FileArchive,
+  ExternalLink,
+  Download,
+  ZoomIn,
+  ZoomOut,
+  Maximize2,
+  Search,
+  Eye
 } from 'lucide-vue-next'
 import { 
   fetchFileList, 
@@ -38,6 +47,8 @@ import {
   deleteFileItems, 
   chmodFileItem, 
   uploadFileItem,
+  getRawFileUrl,
+  inspectArchive,
   formatBytes
 } from '../api/client'
 
@@ -124,6 +135,38 @@ const columnStyle = computed(() => {
   }
 })
 
+// File Categories & Support Matrix
+const TEXT_EXTS = new Set([
+  '.txt', '.md', '.markdown', '.log', '.csv', '.tsv', '.text', '.diff', '.patch',
+  '.js', '.jsx', '.ts', '.tsx', '.vue', '.html', '.htm', '.css', '.scss', '.sass', '.less',
+  '.go', '.py', '.java', '.c', '.cpp', '.cc', '.cxx', '.h', '.hpp', '.rs', '.php', '.rb', '.lua', '.sh', '.bash', '.zsh', '.sql',
+  '.json', '.json5', '.yaml', '.yml', '.xml', '.toml', '.ini', '.conf', '.config', '.env', '.properties', '.service', '.desktop', '.proto', '.graphql'
+])
+
+const TEXT_EXACT_NAMES = new Set([
+  'dockerfile', 'makefile', '.gitignore', '.dockerignore', '.editorconfig', '.npmrc', '.env', 'cname', 'license', 'readme'
+])
+
+const IMAGE_EXTS = new Set([
+  '.png', '.jpg', '.jpeg', '.gif', '.svg', '.webp', '.ico', '.bmp', '.avif'
+])
+
+const ARCHIVE_EXTS = new Set([
+  '.zip', '.tar', '.gz', '.tgz', '.tar.gz', '.tar.bz2', '.bz2', '.7z', '.rar'
+])
+
+function getFileCategory(filename) {
+  const lower = (filename || '').toLowerCase()
+  if (TEXT_EXACT_NAMES.has(lower)) return 'text'
+  if (lower.endsWith('.tar.gz') || lower.endsWith('.tar.bz2')) return 'archive'
+  
+  const ext = lower.includes('.') ? '.' + lower.split('.').pop() : ''
+  if (TEXT_EXTS.has(ext)) return 'text'
+  if (IMAGE_EXTS.has(ext)) return 'image'
+  if (ARCHIVE_EXTS.has(ext)) return 'archive'
+  return 'unsupported'
+}
+
 // Modals
 const showCreateModal = ref(false)
 const createType = ref('file')
@@ -146,6 +189,61 @@ const permMatrix = ref({
 
 const showLargeFileModal = ref(false)
 const largeFileTarget = ref(null)
+
+// Image Viewer State
+const showImageModal = ref(false)
+const imageTarget = ref(null)
+const imageZoom = ref(1)
+
+function openImageViewer(item) {
+  imageTarget.value = item
+  imageZoom.value = 1
+  showImageModal.value = true
+}
+
+function handleImageZoomIn() {
+  imageZoom.value = Math.min(imageZoom.value + 0.25, 3)
+}
+
+function handleImageZoomOut() {
+  imageZoom.value = Math.max(imageZoom.value - 0.25, 0.5)
+}
+
+function handleImageResetZoom() {
+  imageZoom.value = 1
+}
+
+// Archive Viewer State
+const showArchiveModal = ref(false)
+const archiveTarget = ref(null)
+const archiveLoading = ref(false)
+const archiveData = ref(null)
+const archiveSearchQuery = ref('')
+
+async function openArchiveViewer(item) {
+  archiveTarget.value = item
+  archiveLoading.value = true
+  archiveData.value = null
+  archiveSearchQuery.value = ''
+  showArchiveModal.value = true
+
+  try {
+    const res = await inspectArchive(item.path)
+    archiveData.value = res
+  } catch (err) {
+    emit('notify', { message: `解析压缩包失败: ${err.message}`, type: 'error' })
+    showArchiveModal.value = false
+  } finally {
+    archiveLoading.value = false
+  }
+}
+
+const filteredArchiveEntries = computed(() => {
+  if (!archiveData.value?.entries) return []
+  if (!archiveSearchQuery.value.trim()) return archiveData.value.entries
+  const q = archiveSearchQuery.value.toLowerCase()
+  return archiveData.value.entries.filter(e => e.name.toLowerCase().includes(q))
+})
 
 const uploadFileInput = ref(null)
 
@@ -257,7 +355,27 @@ async function handleEditorSidebarItemClick(item) {
       await openColumn(item.path, lastIndex + 1)
     }
   } else {
+    await handleFileOpen(item)
+  }
+}
+
+async function handleFileOpen(item) {
+  if (!item || item.isDir) return
+
+  const category = getFileCategory(item.name)
+
+  if (category === 'text') {
     await openEditor(item)
+  } else if (category === 'image') {
+    openImageViewer(item)
+  } else if (category === 'archive') {
+    await openArchiveViewer(item)
+  } else {
+    const ext = item.name.includes('.') ? '.' + item.name.split('.').pop() : ''
+    emit('notify', {
+      message: `该格式 (${ext || item.name}) 暂不支持在线预览`,
+      type: 'info'
+    })
   }
 }
 
@@ -276,7 +394,7 @@ async function handleItemClick(item, colIndex) {
   if (item.isDir) {
     await openColumn(item.path, colIndex + 1)
   } else {
-    await openEditor(item)
+    await handleFileOpen(item)
   }
 }
 
@@ -284,7 +402,7 @@ function handleItemDoubleClick(item, colIndex) {
   if (item.isDir) {
     handleItemClick(item, colIndex)
   } else {
-    openEditor(item)
+    handleFileOpen(item)
   }
 }
 
@@ -617,6 +735,12 @@ function getFileIconMeta(item) {
     return { icon: Folder, colorClass: 'text-amber-500 fill-amber-500/20' }
   }
   const ext = (item.extension || '').toLowerCase()
+  if (IMAGE_EXTS.has(ext)) {
+    return { icon: Image, colorClass: 'text-pink-500' }
+  }
+  if (ARCHIVE_EXTS.has(ext) || (item.name && (item.name.endsWith('.tar.gz') || item.name.endsWith('.tar.bz2')))) {
+    return { icon: FileArchive, colorClass: 'text-rose-500' }
+  }
   if (['.yaml', '.yml'].includes(ext)) {
     return { icon: FileCode, colorClass: 'text-emerald-500' }
   }
@@ -626,14 +750,11 @@ function getFileIconMeta(item) {
   if (['.sh', '.bash', '.zsh'].includes(ext)) {
     return { icon: Terminal, colorClass: 'text-cyan-500' }
   }
-  if (['.go', '.py', '.js', '.ts', '.vue', '.html', '.css', '.sql'].includes(ext)) {
+  if (['.go', '.py', '.js', '.ts', '.vue', '.html', '.css', '.sql', '.c', '.cpp', '.rs', '.java'].includes(ext)) {
     return { icon: FileCode, colorClass: 'text-blue-500' }
   }
   if (['.env', '.conf', '.ini', '.service'].includes(ext)) {
     return { icon: Sliders, colorClass: 'text-purple-500' }
-  }
-  if (['.tar', '.gz', '.zip', '.rar', '.7z'].includes(ext)) {
-    return { icon: Archive, colorClass: 'text-rose-500' }
   }
   if (['.md', '.txt', '.log'].includes(ext)) {
     return { icon: FileText, colorClass: 'text-indigo-400' }
@@ -766,11 +887,37 @@ onUnmounted(() => {
             class="h-full flex flex-col flex-shrink-0 overflow-hidden bg-white dark:bg-neutral-900 transition-all duration-450 ease-[cubic-bezier(0.2,0.9,0.2,1)]"
             :style="columnStyle"
           >
-            <div class="p-3.5 border-b border-neutral-200/80 dark:border-neutral-800/80 flex items-center justify-between bg-neutral-50/60 dark:bg-neutral-950/50 flex-shrink-0">
-              <span class="text-xs font-bold text-neutral-800 dark:text-neutral-200 truncate">
-                {{ col.path === '/' ? '根目录 (/)' : col.path.split('/').pop() }}
-              </span>
-              <span class="text-[10px] font-mono px-2 py-0.5 rounded-full bg-neutral-200/70 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-400 font-semibold flex-shrink-0">
+            <div 
+              class="px-3.5 py-3 border-b flex items-center justify-between transition-colors flex-shrink-0"
+              :class="index === columns.length - 1
+                ? 'bg-indigo-50/80 dark:bg-indigo-950/40 border-indigo-200/70 dark:border-indigo-800/60'
+                : 'bg-neutral-50/60 dark:bg-neutral-950/50 border-neutral-200/80 dark:border-neutral-800/80'"
+            >
+              <div class="flex items-center gap-2 min-w-0 pr-2">
+                <div 
+                  class="w-5 h-5 rounded-md flex items-center justify-center flex-shrink-0"
+                  :class="index === columns.length - 1 
+                    ? 'bg-indigo-500/15 text-indigo-600 dark:text-indigo-400' 
+                    : 'bg-neutral-200/50 dark:bg-neutral-800 text-neutral-400'"
+                >
+                  <Folder class="w-3 h-3 fill-current/20" />
+                </div>
+                <span 
+                  class="text-xs truncate"
+                  :class="index === columns.length - 1 
+                    ? 'font-bold text-indigo-600 dark:text-indigo-400' 
+                    : 'font-medium text-neutral-600 dark:text-neutral-400'"
+                >
+                  {{ col.path === '/' ? '根目录 (/)' : col.path.split('/').pop() }}
+                </span>
+              </div>
+
+              <span 
+                class="text-[10px] font-mono px-2 py-0.5 rounded-full font-semibold flex-shrink-0"
+                :class="index === columns.length - 1
+                  ? 'bg-indigo-500/15 dark:bg-indigo-500/20 text-indigo-600 dark:text-indigo-300'
+                  : 'bg-neutral-200/70 dark:bg-neutral-800 text-neutral-500 dark:text-neutral-400'"
+              >
                 {{ col.items.length }} 项
               </span>
             </div>
@@ -837,13 +984,18 @@ onUnmounted(() => {
       >
         <!-- Left 1 Column: Sibling File Tree -->
         <div class="w-1/4 min-w-[240px] max-w-[320px] border-r border-neutral-200/80 dark:border-neutral-800/80 flex flex-col h-full bg-neutral-50/50 dark:bg-neutral-950/40">
-          <div class="p-3.5 border-b border-neutral-200/80 dark:border-neutral-800/80 flex items-center justify-between">
-            <span class="text-xs font-bold text-neutral-800 dark:text-neutral-200 truncate">
-              {{ currentActiveFolder }}
-            </span>
+          <div class="px-3.5 py-3 border-b border-indigo-200/70 dark:border-indigo-800/60 bg-indigo-50/80 dark:bg-indigo-950/40 flex items-center justify-between">
+            <div class="flex items-center gap-2 min-w-0 pr-2">
+              <div class="w-5 h-5 rounded-md bg-indigo-500/15 text-indigo-600 dark:text-indigo-400 flex items-center justify-center flex-shrink-0">
+                <Folder class="w-3 h-3 fill-current/20" />
+              </div>
+              <span class="text-xs font-bold text-indigo-600 dark:text-indigo-400 truncate">
+                {{ currentActiveFolder }}
+              </span>
+            </div>
             <button 
               @click="exitEditor" 
-              class="p-1 rounded-lg text-neutral-400 hover:text-neutral-700 dark:hover:text-neutral-200 hover:bg-neutral-200/60 dark:hover:bg-neutral-800 transition-colors cursor-pointer"
+              class="p-1 rounded-lg text-indigo-600 dark:text-indigo-400 hover:bg-indigo-500/15 transition-colors cursor-pointer"
               title="返回文件树"
             >
               <ArrowLeft class="w-4 h-4" />
@@ -983,12 +1135,22 @@ onUnmounted(() => {
     >
       <button 
         v-if="!contextMenu.item?.isDir"
-        @click="openEditor(contextMenu.item)"
+        @click="handleFileOpen(contextMenu.item); closeContextMenu()"
         class="w-full flex items-center gap-2.5 px-3.5 py-2 text-neutral-700 dark:text-neutral-300 hover:bg-neutral-100 dark:hover:bg-neutral-800 text-left cursor-pointer"
       >
-        <Edit3 class="w-3.5 h-3.5 text-indigo-500" />
-        <span>在线编辑</span>
+        <Eye class="w-3.5 h-3.5 text-indigo-500" />
+        <span>{{ getFileCategory(contextMenu.item?.name) === 'text' ? '在线编辑' : '在线预览' }}</span>
       </button>
+      <a 
+        v-if="!contextMenu.item?.isDir"
+        :href="getRawFileUrl(contextMenu.item?.path || '')"
+        :download="contextMenu.item?.name"
+        class="w-full flex items-center gap-2.5 px-3.5 py-2 text-neutral-700 dark:text-neutral-300 hover:bg-neutral-100 dark:hover:bg-neutral-800 text-left cursor-pointer"
+        @click="closeContextMenu()"
+      >
+        <Download class="w-3.5 h-3.5 text-emerald-500" />
+        <span>直接下载</span>
+      </a>
       <button 
         @click="triggerProps(contextMenu.item)"
         class="w-full flex items-center gap-2.5 px-3.5 py-2 text-neutral-700 dark:text-neutral-300 hover:bg-neutral-100 dark:hover:bg-neutral-800 text-left cursor-pointer"
@@ -1013,181 +1175,388 @@ onUnmounted(() => {
       </button>
     </div>
 
-    <div v-if="showCreateModal" class="fixed inset-0 z-50 flex items-center justify-center p-4">
-      <div class="fixed inset-0 bg-black/60 backdrop-blur-sm" @click="showCreateModal = false"></div>
-      <div class="relative w-full max-w-sm card-base bg-white dark:bg-neutral-900 p-6 rounded-2xl shadow-2xl border border-neutral-200 dark:border-neutral-800 z-10 text-xs">
-        <h3 class="font-bold text-sm text-neutral-900 dark:text-white mb-4 flex items-center gap-2">
-          <component :is="createType === 'dir' ? FolderPlus : FilePlus" class="w-4 h-4 text-indigo-500" />
-          <span>{{ createType === 'dir' ? '新建目录' : '新建文件' }}</span>
-        </h3>
-        <form @submit.prevent="handleCreateSubmit" class="space-y-4">
-          <div>
-            <label class="block text-neutral-500 dark:text-neutral-400 mb-1.5">名称</label>
-            <input 
-              v-model="createName" 
-              type="text" 
-              required 
-              autofocus
-              placeholder="请输入名称..."
-              class="w-full px-3.5 py-2.5 rounded-xl bg-neutral-50 dark:bg-neutral-950 border border-neutral-200 dark:border-neutral-800 text-neutral-900 dark:text-white font-mono text-xs focus:outline-none focus:ring-1 focus:ring-indigo-500"
-            />
-          </div>
-          <div class="flex justify-end gap-2 pt-2">
-            <button type="button" @click="showCreateModal = false" class="px-4 py-2 rounded-xl text-neutral-600 dark:text-neutral-300 hover:bg-neutral-100 dark:hover:bg-neutral-800 cursor-pointer">取消</button>
-            <button type="submit" class="px-5 py-2 bg-indigo-600 hover:bg-indigo-500 text-white font-semibold rounded-xl shadow-sm cursor-pointer">创建</button>
-          </div>
-        </form>
-      </div>
-    </div>
-
-    <div v-if="showRenameModal" class="fixed inset-0 z-50 flex items-center justify-center p-4">
-      <div class="fixed inset-0 bg-black/60 backdrop-blur-sm" @click="showRenameModal = false"></div>
-      <div class="relative w-full max-w-sm card-base bg-white dark:bg-neutral-900 p-6 rounded-2xl shadow-2xl border border-neutral-200 dark:border-neutral-800 z-10 text-xs">
-        <h3 class="font-bold text-sm text-neutral-900 dark:text-white mb-4">重命名</h3>
-        <form @submit.prevent="handleRenameSubmit" class="space-y-4">
-          <div>
-            <label class="block text-neutral-500 dark:text-neutral-400 mb-1.5">新名称</label>
-            <input 
-              v-model="renameNewName" 
-              type="text" 
-              required 
-              autofocus
-              class="w-full px-3.5 py-2.5 rounded-xl bg-neutral-50 dark:bg-neutral-950 border border-neutral-200 dark:border-neutral-800 text-neutral-900 dark:text-white font-mono text-xs focus:outline-none focus:ring-1 focus:ring-indigo-500"
-            />
-          </div>
-          <div class="flex justify-end gap-2 pt-2">
-            <button type="button" @click="showRenameModal = false" class="px-4 py-2 rounded-xl text-neutral-600 dark:text-neutral-300 hover:bg-neutral-100 dark:hover:bg-neutral-800 cursor-pointer">取消</button>
-            <button type="submit" class="px-5 py-2 bg-indigo-600 hover:bg-indigo-500 text-white font-semibold rounded-xl shadow-sm cursor-pointer">保存</button>
-          </div>
-        </form>
-      </div>
-    </div>
-
-    <div v-if="showDeleteModal" class="fixed inset-0 z-50 flex items-center justify-center p-4">
-      <div class="fixed inset-0 bg-black/60 backdrop-blur-sm" @click="showDeleteModal = false"></div>
-      <div class="relative w-full max-w-sm card-base bg-white dark:bg-neutral-900 p-6 rounded-2xl shadow-2xl border border-neutral-200 dark:border-neutral-800 z-10 text-xs space-y-4">
-        <h3 class="font-bold text-sm text-rose-600 dark:text-rose-400 flex items-center gap-2">
-          <Trash2 class="w-4 h-4" />
-          <span>确认删除</span>
-        </h3>
-        <p class="text-neutral-600 dark:text-neutral-300 leading-relaxed">
-          确定要永久删除以下项目吗？此操作无法撤销。
-        </p>
-        <div class="p-3 bg-neutral-100 dark:bg-neutral-950 rounded-xl font-mono text-[11px] text-neutral-800 dark:text-neutral-200 truncate">
-          {{ deleteTarget?.path }}
-        </div>
-        <div class="flex justify-end gap-2 pt-2">
-          <button type="button" @click="showDeleteModal = false" class="px-4 py-2 rounded-xl text-neutral-600 dark:text-neutral-300 hover:bg-neutral-100 dark:hover:bg-neutral-800 cursor-pointer">取消</button>
-          <button type="button" @click="handleDeleteSubmit" class="px-5 py-2 bg-rose-600 hover:bg-rose-500 text-white font-semibold rounded-xl shadow-sm cursor-pointer">确认删除</button>
-        </div>
-      </div>
-    </div>
-
-    <div v-if="showPropsModal" class="fixed inset-0 z-50 flex items-center justify-center p-4">
-      <div class="fixed inset-0 bg-black/60 backdrop-blur-sm" @click="showPropsModal = false"></div>
-      <div class="relative w-full max-w-md card-base bg-white dark:bg-neutral-900 p-6 rounded-2xl shadow-2xl border border-neutral-200 dark:border-neutral-800 z-10 text-xs space-y-4 font-sans">
-        
-        <div class="flex items-center justify-between pb-3 border-b border-neutral-100 dark:border-neutral-800">
-          <h3 class="font-bold text-sm text-neutral-900 dark:text-white flex items-center gap-2">
-            <Info class="w-4 h-4 text-indigo-500" />
-            <span>项目属性与权限</span>
+    <Transition name="modal">
+      <div v-if="showCreateModal" class="fixed inset-0 z-50 flex items-center justify-center p-4">
+        <div class="fixed inset-0 bg-black/60 backdrop-blur-sm" @click="showCreateModal = false"></div>
+        <div class="relative w-full max-w-sm card-base bg-white dark:bg-neutral-900 p-6 rounded-2xl shadow-2xl border border-neutral-200 dark:border-neutral-800 z-10 text-xs">
+          <h3 class="font-bold text-sm text-neutral-900 dark:text-white mb-4 flex items-center gap-2">
+            <component :is="createType === 'dir' ? FolderPlus : FilePlus" class="w-4 h-4 text-indigo-500" />
+            <span>{{ createType === 'dir' ? '新建目录' : '新建文件' }}</span>
           </h3>
-          <button @click="showPropsModal = false" class="p-1 text-neutral-400 hover:text-neutral-600 dark:hover:text-neutral-200">
-            <X class="w-4 h-4" />
-          </button>
-        </div>
-
-        <div class="grid grid-cols-2 gap-2.5 p-3.5 bg-neutral-50 dark:bg-neutral-950 rounded-xl font-mono text-[11px]">
-          <div>
-            <span class="text-neutral-400">名称: </span>
-            <span class="text-neutral-800 dark:text-neutral-200 font-bold truncate">{{ propsTarget?.name }}</span>
-          </div>
-          <div>
-            <span class="text-neutral-400">大小: </span>
-            <span class="text-neutral-800 dark:text-neutral-200">{{ formatBytes(propsTarget?.size || 0) }}</span>
-          </div>
-          <div>
-            <span class="text-neutral-400">所有者: </span>
-            <span class="text-neutral-800 dark:text-neutral-200">{{ propsTarget?.owner }} ({{ propsTarget?.uid }}:{{ propsTarget?.gid }})</span>
-          </div>
-          <div>
-            <span class="text-neutral-400">修改时间: </span>
-            <span class="text-neutral-800 dark:text-neutral-200">{{ formatDate(propsTarget?.modTime) }}</span>
-          </div>
-          <div class="col-span-2">
-            <span class="text-neutral-400">绝对路径: </span>
-            <span class="text-neutral-800 dark:text-neutral-200 truncate">{{ propsTarget?.path }}</span>
-          </div>
-        </div>
-
-        <div>
-          <div class="flex items-center justify-between mb-2.5">
-            <label class="font-semibold text-neutral-800 dark:text-neutral-200 flex items-center gap-1.5">
-              <Shield class="w-3.5 h-3.5 text-indigo-500" />
-              <span>POSIX 权限矩阵</span>
-            </label>
-            <span class="font-mono text-indigo-600 dark:text-indigo-400 font-bold bg-indigo-500/10 px-2 py-0.5 rounded-md">
-              {{ computedOctalMode }} ({{ propsTarget?.mode }})
-            </span>
-          </div>
-
-          <div class="grid grid-cols-4 gap-2 text-center p-3.5 bg-neutral-50 dark:bg-neutral-950 rounded-xl border border-neutral-200/60 dark:border-neutral-800/60">
-            <div class="font-semibold text-neutral-400 text-[10px]">角色</div>
-            <div class="font-semibold text-neutral-400 text-[10px]">读取 (r)</div>
-            <div class="font-semibold text-neutral-400 text-[10px]">写入 (w)</div>
-            <div class="font-semibold text-neutral-400 text-[10px]">执行 (x)</div>
-
-            <div class="text-left font-medium text-neutral-700 dark:text-neutral-300">所有者</div>
-            <div><input type="checkbox" v-model="permMatrix.user.r" class="rounded accent-indigo-600" /></div>
-            <div><input type="checkbox" v-model="permMatrix.user.w" class="rounded accent-indigo-600" /></div>
-            <div><input type="checkbox" v-model="permMatrix.user.x" class="rounded accent-indigo-600" /></div>
-
-            <div class="text-left font-medium text-neutral-700 dark:text-neutral-300">用户组</div>
-            <div><input type="checkbox" v-model="permMatrix.group.r" class="rounded accent-indigo-600" /></div>
-            <div><input type="checkbox" v-model="permMatrix.group.w" class="rounded accent-indigo-600" /></div>
-            <div><input type="checkbox" v-model="permMatrix.group.x" class="rounded accent-indigo-600" /></div>
-
-            <div class="text-left font-medium text-neutral-700 dark:text-neutral-300">公共</div>
-            <div><input type="checkbox" v-model="permMatrix.other.r" class="rounded accent-indigo-600" /></div>
-            <div><input type="checkbox" v-model="permMatrix.other.w" class="rounded accent-indigo-600" /></div>
-            <div><input type="checkbox" v-model="permMatrix.other.x" class="rounded accent-indigo-600" /></div>
-          </div>
-        </div>
-
-        <div class="flex justify-end gap-2 pt-3 border-t border-neutral-100 dark:border-neutral-800">
-          <button type="button" @click="showPropsModal = false" class="px-4 py-2 rounded-xl text-neutral-600 dark:text-neutral-300 hover:bg-neutral-100 dark:hover:bg-neutral-800 cursor-pointer">取消</button>
-          <button type="button" @click="handleSavePermissions" class="px-5 py-2 bg-indigo-600 hover:bg-indigo-500 text-white font-semibold rounded-xl shadow-sm cursor-pointer">保存权限</button>
-        </div>
-
-      </div>
-    </div>
-
-    <div v-if="showLargeFileModal" class="fixed inset-0 z-50 flex items-center justify-center p-4">
-      <div class="fixed inset-0 bg-black/60 backdrop-blur-sm" @click="showLargeFileModal = false"></div>
-      <div class="relative w-full max-w-sm card-base bg-white dark:bg-neutral-900 p-6 rounded-2xl shadow-2xl border border-neutral-200 dark:border-neutral-800 z-10 text-xs space-y-4">
-        <h3 class="font-bold text-sm text-amber-600 dark:text-amber-400 flex items-center gap-2">
-          <AlertCircle class="w-4 h-4" />
-          <span>文件过大</span>
-        </h3>
-        <p class="text-neutral-600 dark:text-neutral-300 leading-relaxed">
-          该文件大小为 <span class="font-mono font-bold">{{ formatBytes(largeFileTarget?.size || 0) }}</span>，已超过浏览器在线编辑上限 (2 MB)。为避免卡顿，建议使用终端进行编辑。
-        </p>
-        <div class="p-3 bg-neutral-100 dark:bg-neutral-950 rounded-xl font-mono text-[11px] text-neutral-800 dark:text-neutral-200 break-all">
-          vi "{{ largeFileTarget?.path }}"
-        </div>
-        <div class="flex justify-end gap-2 pt-2">
-          <button type="button" @click="showLargeFileModal = false" class="px-4 py-2 rounded-xl text-neutral-600 dark:text-neutral-300 hover:bg-neutral-100 dark:hover:bg-neutral-800 cursor-pointer">取消</button>
-          <button 
-            type="button" 
-            @click="copyTerminalViCommand(largeFileTarget?.path); showLargeFileModal = false" 
-            class="flex items-center gap-1.5 px-4 py-2 bg-indigo-600 hover:bg-indigo-500 text-white font-semibold rounded-xl shadow-sm cursor-pointer"
-          >
-            <Copy class="w-3.5 h-3.5" />
-            <span>复制编辑命令</span>
-          </button>
+          <form @submit.prevent="handleCreateSubmit" class="space-y-4">
+            <div>
+              <label class="block text-neutral-500 dark:text-neutral-400 mb-1.5">名称</label>
+              <input 
+                v-model="createName" 
+                type="text" 
+                required 
+                autofocus
+                placeholder="请输入名称..."
+                class="w-full px-3.5 py-2.5 rounded-xl bg-neutral-50 dark:bg-neutral-950 border border-neutral-200 dark:border-neutral-800 text-neutral-900 dark:text-white font-mono text-xs focus:outline-none focus:ring-1 focus:ring-indigo-500"
+              />
+            </div>
+            <div class="flex justify-end gap-2 pt-2">
+              <button type="button" @click="showCreateModal = false" class="px-4 py-2 rounded-xl text-neutral-600 dark:text-neutral-300 hover:bg-neutral-100 dark:hover:bg-neutral-800 cursor-pointer">取消</button>
+              <button type="submit" class="px-5 py-2 bg-indigo-600 hover:bg-indigo-500 text-white font-semibold rounded-xl shadow-sm cursor-pointer">创建</button>
+            </div>
+          </form>
         </div>
       </div>
-    </div>
+    </Transition>
+
+    <Transition name="modal">
+      <div v-if="showRenameModal" class="fixed inset-0 z-50 flex items-center justify-center p-4">
+        <div class="fixed inset-0 bg-black/60 backdrop-blur-sm" @click="showRenameModal = false"></div>
+        <div class="relative w-full max-w-sm card-base bg-white dark:bg-neutral-900 p-6 rounded-2xl shadow-2xl border border-neutral-200 dark:border-neutral-800 z-10 text-xs">
+          <h3 class="font-bold text-sm text-neutral-900 dark:text-white mb-4">重命名</h3>
+          <form @submit.prevent="handleRenameSubmit" class="space-y-4">
+            <div>
+              <label class="block text-neutral-500 dark:text-neutral-400 mb-1.5">新名称</label>
+              <input 
+                v-model="renameNewName" 
+                type="text" 
+                required 
+                autofocus
+                class="w-full px-3.5 py-2.5 rounded-xl bg-neutral-50 dark:bg-neutral-950 border border-neutral-200 dark:border-neutral-800 text-neutral-900 dark:text-white font-mono text-xs focus:outline-none focus:ring-1 focus:ring-indigo-500"
+              />
+            </div>
+            <div class="flex justify-end gap-2 pt-2">
+              <button type="button" @click="showRenameModal = false" class="px-4 py-2 rounded-xl text-neutral-600 dark:text-neutral-300 hover:bg-neutral-100 dark:hover:bg-neutral-800 cursor-pointer">取消</button>
+              <button type="submit" class="px-5 py-2 bg-indigo-600 hover:bg-indigo-500 text-white font-semibold rounded-xl shadow-sm cursor-pointer">保存</button>
+            </div>
+          </form>
+        </div>
+      </div>
+    </Transition>
+
+    <Transition name="modal">
+      <div v-if="showDeleteModal" class="fixed inset-0 z-50 flex items-center justify-center p-4">
+        <div class="fixed inset-0 bg-black/60 backdrop-blur-sm" @click="showDeleteModal = false"></div>
+        <div class="relative w-full max-w-sm card-base bg-white dark:bg-neutral-900 p-6 rounded-2xl shadow-2xl border border-neutral-200 dark:border-neutral-800 z-10 text-xs space-y-4">
+          <h3 class="font-bold text-sm text-rose-600 dark:text-rose-400 flex items-center gap-2">
+            <Trash2 class="w-4 h-4" />
+            <span>确认删除</span>
+          </h3>
+          <p class="text-neutral-600 dark:text-neutral-300 leading-relaxed">
+            确定要永久删除以下项目吗？此操作无法撤销。
+          </p>
+          <div class="p-3 bg-neutral-100 dark:bg-neutral-950 rounded-xl font-mono text-[11px] text-neutral-800 dark:text-neutral-200 truncate">
+            {{ deleteTarget?.path }}
+          </div>
+          <div class="flex justify-end gap-2 pt-2">
+            <button type="button" @click="showDeleteModal = false" class="px-4 py-2 rounded-xl text-neutral-600 dark:text-neutral-300 hover:bg-neutral-100 dark:hover:bg-neutral-800 cursor-pointer">取消</button>
+            <button type="button" @click="handleDeleteSubmit" class="px-5 py-2 bg-rose-600 hover:bg-rose-500 text-white font-semibold rounded-xl shadow-sm cursor-pointer">确认删除</button>
+          </div>
+        </div>
+      </div>
+    </Transition>
+
+    <Transition name="modal">
+      <div v-if="showPropsModal" class="fixed inset-0 z-50 flex items-center justify-center p-4">
+        <div class="fixed inset-0 bg-black/60 backdrop-blur-sm" @click="showPropsModal = false"></div>
+        <div class="relative w-full max-w-md card-base bg-white dark:bg-neutral-900 p-6 rounded-2xl shadow-2xl border border-neutral-200 dark:border-neutral-800 z-10 text-xs space-y-4 font-sans">
+          
+          <div class="flex items-center justify-between pb-3 border-b border-neutral-100 dark:border-neutral-800">
+            <h3 class="font-bold text-sm text-neutral-900 dark:text-white flex items-center gap-2">
+              <Info class="w-4 h-4 text-indigo-500" />
+              <span>项目属性与权限</span>
+            </h3>
+            <button @click="showPropsModal = false" class="p-1 text-neutral-400 hover:text-neutral-600 dark:hover:text-neutral-200">
+              <X class="w-4 h-4" />
+            </button>
+          </div>
+
+          <div class="grid grid-cols-2 gap-2.5 p-3.5 bg-neutral-50 dark:bg-neutral-950 rounded-xl font-mono text-[11px]">
+            <div>
+              <span class="text-neutral-400">名称: </span>
+              <span class="text-neutral-800 dark:text-neutral-200 font-bold truncate">{{ propsTarget?.name }}</span>
+            </div>
+            <div>
+              <span class="text-neutral-400">大小: </span>
+              <span class="text-neutral-800 dark:text-neutral-200">{{ formatBytes(propsTarget?.size || 0) }}</span>
+            </div>
+            <div>
+              <span class="text-neutral-400">所有者: </span>
+              <span class="text-neutral-800 dark:text-neutral-200">{{ propsTarget?.owner }} ({{ propsTarget?.uid }}:{{ propsTarget?.gid }})</span>
+            </div>
+            <div>
+              <span class="text-neutral-400">修改时间: </span>
+              <span class="text-neutral-800 dark:text-neutral-200">{{ formatDate(propsTarget?.modTime) }}</span>
+            </div>
+            <div class="col-span-2">
+              <span class="text-neutral-400">绝对路径: </span>
+              <span class="text-neutral-800 dark:text-neutral-200 truncate">{{ propsTarget?.path }}</span>
+            </div>
+          </div>
+
+          <div>
+            <div class="flex items-center justify-between mb-2.5">
+              <label class="font-semibold text-neutral-800 dark:text-neutral-200 flex items-center gap-1.5">
+                <Shield class="w-3.5 h-3.5 text-indigo-500" />
+                <span>POSIX 权限矩阵</span>
+              </label>
+              <span class="font-mono text-indigo-600 dark:text-indigo-400 font-bold bg-indigo-500/10 px-2 py-0.5 rounded-md">
+                {{ computedOctalMode }} ({{ propsTarget?.mode }})
+              </span>
+            </div>
+
+            <div class="grid grid-cols-4 gap-2 text-center p-3.5 bg-neutral-50 dark:bg-neutral-950 rounded-xl border border-neutral-200/60 dark:border-neutral-800/60">
+              <div class="font-semibold text-neutral-400 text-[10px]">角色</div>
+              <div class="font-semibold text-neutral-400 text-[10px]">读取 (r)</div>
+              <div class="font-semibold text-neutral-400 text-[10px]">写入 (w)</div>
+              <div class="font-semibold text-neutral-400 text-[10px]">执行 (x)</div>
+
+              <div class="text-left font-medium text-neutral-700 dark:text-neutral-300">所有者</div>
+              <div><input type="checkbox" v-model="permMatrix.user.r" class="rounded accent-indigo-600" /></div>
+              <div><input type="checkbox" v-model="permMatrix.user.w" class="rounded accent-indigo-600" /></div>
+              <div><input type="checkbox" v-model="permMatrix.user.x" class="rounded accent-indigo-600" /></div>
+
+              <div class="text-left font-medium text-neutral-700 dark:text-neutral-300">用户组</div>
+              <div><input type="checkbox" v-model="permMatrix.group.r" class="rounded accent-indigo-600" /></div>
+              <div><input type="checkbox" v-model="permMatrix.group.w" class="rounded accent-indigo-600" /></div>
+              <div><input type="checkbox" v-model="permMatrix.group.x" class="rounded accent-indigo-600" /></div>
+
+              <div class="text-left font-medium text-neutral-700 dark:text-neutral-300">公共</div>
+              <div><input type="checkbox" v-model="permMatrix.other.r" class="rounded accent-indigo-600" /></div>
+              <div><input type="checkbox" v-model="permMatrix.other.w" class="rounded accent-indigo-600" /></div>
+              <div><input type="checkbox" v-model="permMatrix.other.x" class="rounded accent-indigo-600" /></div>
+            </div>
+          </div>
+
+          <div class="flex justify-end gap-2 pt-3 border-t border-neutral-100 dark:border-neutral-800">
+            <button type="button" @click="showPropsModal = false" class="px-4 py-2 rounded-xl text-neutral-600 dark:text-neutral-300 hover:bg-neutral-100 dark:hover:bg-neutral-800 cursor-pointer">取消</button>
+            <button type="button" @click="handleSavePermissions" class="px-5 py-2 bg-indigo-600 hover:bg-indigo-500 text-white font-semibold rounded-xl shadow-sm cursor-pointer">保存权限</button>
+          </div>
+
+        </div>
+      </div>
+    </Transition>
+
+    <Transition name="modal">
+      <div v-if="showLargeFileModal" class="fixed inset-0 z-50 flex items-center justify-center p-4">
+        <div class="fixed inset-0 bg-black/60 backdrop-blur-sm" @click="showLargeFileModal = false"></div>
+        <div class="relative w-full max-w-sm card-base bg-white dark:bg-neutral-900 p-6 rounded-2xl shadow-2xl border border-neutral-200 dark:border-neutral-800 z-10 text-xs space-y-4">
+          <h3 class="font-bold text-sm text-amber-600 dark:text-amber-400 flex items-center gap-2">
+            <AlertCircle class="w-4 h-4" />
+            <span>文件过大</span>
+          </h3>
+          <p class="text-neutral-600 dark:text-neutral-300 leading-relaxed">
+            该文件大小为 <span class="font-mono font-bold">{{ formatBytes(largeFileTarget?.size || 0) }}</span>，已超过浏览器在线编辑上限 (2 MB)。为避免卡顿，建议使用终端进行编辑。
+          </p>
+          <div class="p-3 bg-neutral-100 dark:bg-neutral-950 rounded-xl font-mono text-[11px] text-neutral-800 dark:text-neutral-200 break-all">
+            vi "{{ largeFileTarget?.path }}"
+          </div>
+          <div class="flex justify-end gap-2 pt-2">
+            <button type="button" @click="showLargeFileModal = false" class="px-4 py-2 rounded-xl text-neutral-600 dark:text-neutral-300 hover:bg-neutral-100 dark:hover:bg-neutral-800 cursor-pointer">取消</button>
+            <button 
+              type="button" 
+              @click="copyTerminalViCommand(largeFileTarget?.path); showLargeFileModal = false" 
+              class="flex items-center gap-1.5 px-4 py-2 bg-indigo-600 hover:bg-indigo-500 text-white font-semibold rounded-xl shadow-sm cursor-pointer"
+            >
+              <Copy class="w-3.5 h-3.5" />
+              <span>复制编辑命令</span>
+            </button>
+          </div>
+        </div>
+      </div>
+    </Transition>
+
+    <!-- Image Viewer Modal with Transition -->
+    <Transition name="modal">
+      <div v-if="showImageModal" class="fixed inset-0 z-50 flex items-center justify-center p-4">
+        <div class="fixed inset-0 bg-black/80 backdrop-blur-md" @click="showImageModal = false"></div>
+        <div class="relative w-full max-w-4xl max-h-[90vh] flex flex-col bg-white dark:bg-neutral-900 rounded-2xl shadow-2xl border border-neutral-200 dark:border-neutral-800 z-10 overflow-hidden font-sans">
+          
+          <div class="px-5 py-3 border-b border-neutral-200/80 dark:border-neutral-800/80 flex items-center justify-between bg-neutral-50/70 dark:bg-neutral-950/70 backdrop-blur-sm flex-shrink-0">
+            <div class="flex items-center gap-2.5 min-w-0 pr-4">
+              <div class="w-7 h-7 rounded-lg bg-pink-500/10 text-pink-500 flex items-center justify-center flex-shrink-0">
+                <Image class="w-4 h-4" />
+              </div>
+              <span class="font-bold text-xs text-neutral-900 dark:text-white font-mono truncate">
+                {{ imageTarget?.name }}
+              </span>
+              <span class="text-[11px] text-neutral-400 font-mono flex-shrink-0">
+                {{ formatBytes(imageTarget?.size || 0) }}
+              </span>
+            </div>
+
+            <div class="flex items-center gap-2 flex-shrink-0">
+              <button 
+                @click="handleImageZoomOut" 
+                class="p-1.5 rounded-lg text-neutral-500 hover:text-neutral-900 dark:hover:text-white hover:bg-neutral-200/60 dark:hover:bg-neutral-800 transition-colors cursor-pointer"
+                title="缩小"
+              >
+                <ZoomOut class="w-4 h-4" />
+              </button>
+              <span class="text-[11px] font-mono font-semibold text-neutral-600 dark:text-neutral-400 w-10 text-center select-none">
+                {{ Math.round(imageZoom * 100) }}%
+              </span>
+              <button 
+                @click="handleImageZoomIn" 
+                class="p-1.5 rounded-lg text-neutral-500 hover:text-neutral-900 dark:hover:text-white hover:bg-neutral-200/60 dark:hover:bg-neutral-800 transition-colors cursor-pointer"
+                title="放大"
+              >
+                <ZoomIn class="w-4 h-4" />
+              </button>
+              <button 
+                @click="handleImageResetZoom" 
+                class="p-1.5 rounded-lg text-neutral-500 hover:text-neutral-900 dark:hover:text-white hover:bg-neutral-200/60 dark:hover:bg-neutral-800 transition-colors cursor-pointer"
+                title="原始大小 (100%)"
+              >
+                <Maximize2 class="w-4 h-4" />
+              </button>
+
+              <div class="h-4 w-px bg-neutral-200 dark:bg-neutral-800 mx-1"></div>
+
+              <a 
+                :href="getRawFileUrl(imageTarget?.path || '')" 
+                target="_blank" 
+                class="p-1.5 rounded-lg text-neutral-500 hover:text-neutral-900 dark:hover:text-white hover:bg-neutral-200/60 dark:hover:bg-neutral-800 transition-colors cursor-pointer"
+                title="在新标签页中打开原图"
+              >
+                <ExternalLink class="w-4 h-4" />
+              </a>
+              <a 
+                :href="getRawFileUrl(imageTarget?.path || '')" 
+                :download="imageTarget?.name" 
+                class="p-1.5 rounded-lg text-neutral-500 hover:text-neutral-900 dark:hover:text-white hover:bg-neutral-200/60 dark:hover:bg-neutral-800 transition-colors cursor-pointer"
+                title="下载原图"
+              >
+                <Download class="w-4 h-4" />
+              </a>
+
+              <button 
+                @click="showImageModal = false" 
+                class="p-1.5 rounded-lg text-neutral-400 hover:text-neutral-600 dark:hover:text-neutral-200 hover:bg-neutral-200/60 dark:hover:bg-neutral-800 transition-colors cursor-pointer"
+                title="关闭"
+              >
+                <X class="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+
+          <div class="flex-1 overflow-auto flex items-center justify-center p-8 bg-neutral-100/50 dark:bg-neutral-950/50 min-h-[360px] custom-scrollbar select-none checkerboard-bg">
+            <img 
+              v-if="imageTarget" 
+              :src="getRawFileUrl(imageTarget.path)" 
+              :alt="imageTarget.name" 
+              :style="{ transform: `scale(${imageZoom})`, transformOrigin: 'center center' }"
+              class="max-w-full max-h-[65vh] object-contain transition-transform duration-200 ease-out rounded-lg shadow-xl"
+            />
+          </div>
+
+        </div>
+      </div>
+    </Transition>
+
+    <!-- Archive Viewer Modal with Transition -->
+    <Transition name="modal">
+      <div v-if="showArchiveModal" class="fixed inset-0 z-50 flex items-center justify-center p-4">
+        <div class="fixed inset-0 bg-black/70 backdrop-blur-sm" @click="showArchiveModal = false"></div>
+        <div class="relative w-full max-w-3xl max-h-[85vh] flex flex-col bg-white dark:bg-neutral-900 rounded-2xl shadow-2xl border border-neutral-200 dark:border-neutral-800 z-10 overflow-hidden font-sans">
+          
+          <div class="px-5 py-3.5 border-b border-neutral-200/80 dark:border-neutral-800/80 flex items-center justify-between bg-neutral-50/70 dark:bg-neutral-950/70 backdrop-blur-sm flex-shrink-0">
+            <div class="flex items-center gap-2.5 min-w-0">
+              <div class="w-7 h-7 rounded-lg bg-rose-500/10 text-rose-500 flex items-center justify-center flex-shrink-0">
+                <FileArchive class="w-4 h-4" />
+              </div>
+              <div>
+                <div class="flex items-center gap-2">
+                  <span class="font-bold text-xs text-neutral-900 dark:text-white font-mono truncate">
+                    {{ archiveTarget?.name }}
+                  </span>
+                  <span v-if="archiveData?.format" class="px-1.5 py-0.5 rounded text-[10px] font-mono font-bold bg-rose-500/10 text-rose-600 dark:text-rose-400 border border-rose-500/20">
+                    {{ archiveData.format }}
+                  </span>
+                </div>
+                <div class="text-[11px] text-neutral-400 font-mono mt-0.5">
+                  <span>压缩包体积: {{ formatBytes(archiveTarget?.size || 0) }}</span>
+                  <span v-if="archiveData"> · 解压后总体积: {{ formatBytes(archiveData.totalSize || 0) }}</span>
+                  <span v-if="archiveData"> · 共 {{ archiveData.totalFiles }} 个文件, {{ archiveData.totalDirs }} 个目录</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="flex items-center gap-2 flex-shrink-0">
+              <a 
+                :href="getRawFileUrl(archiveTarget?.path || '')" 
+                :download="archiveTarget?.name" 
+                class="flex items-center gap-1.5 px-3 py-1.5 bg-neutral-100 dark:bg-neutral-800 text-neutral-700 dark:text-neutral-300 hover:bg-neutral-200 dark:hover:bg-neutral-700 rounded-xl text-xs font-semibold transition-colors cursor-pointer"
+              >
+                <Download class="w-3.5 h-3.5" />
+                <span>下载压缩包</span>
+              </a>
+              <button 
+                @click="showArchiveModal = false" 
+                class="p-1.5 text-neutral-400 hover:text-neutral-600 dark:hover:text-neutral-200 rounded-lg hover:bg-neutral-200/60 dark:hover:bg-neutral-800 transition-colors cursor-pointer"
+              >
+                <X class="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+
+          <div class="p-3 border-b border-neutral-200/60 dark:border-neutral-800/60 bg-neutral-50/40 dark:bg-neutral-950/40 flex items-center gap-2">
+            <div class="relative flex-1">
+              <Search class="w-3.5 h-3.5 text-neutral-400 absolute left-3 top-1/2 -translate-y-1/2" />
+              <input 
+                v-model="archiveSearchQuery" 
+                type="text" 
+                placeholder="搜索压缩包内的文件路径..." 
+                class="w-full pl-8 pr-3 py-1.5 rounded-xl bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 text-neutral-900 dark:text-white font-mono text-xs focus:outline-none focus:ring-1 focus:ring-indigo-500"
+              />
+            </div>
+          </div>
+
+          <div v-if="archiveLoading" class="p-12 text-center text-xs text-neutral-400">
+            <RefreshCw class="w-8 h-8 animate-spin mx-auto mb-3 text-indigo-500" />
+            <span>正在流式解析压缩包目录结构...</span>
+          </div>
+
+          <div v-else class="flex-1 overflow-y-auto max-h-[50vh] p-2 space-y-0.5 custom-scrollbar font-mono text-xs">
+            <div v-if="archiveData?.truncated" class="mb-2 p-2.5 rounded-xl bg-amber-500/10 border border-amber-500/20 text-amber-700 dark:text-amber-400 text-[11px] flex items-center gap-2">
+              <AlertCircle class="w-4 h-4 flex-shrink-0" />
+              <span>由于包内文件过多，仅预览前 5,000 个条目。</span>
+            </div>
+
+            <div v-if="filteredArchiveEntries.length === 0" class="p-8 text-center text-xs text-neutral-400">
+              <span>未找到匹配的文件</span>
+            </div>
+
+            <div 
+              v-for="entry in filteredArchiveEntries" 
+              :key="entry.name"
+              class="flex items-center justify-between px-3 py-2 rounded-lg hover:bg-neutral-100/70 dark:hover:bg-neutral-800/60 transition-colors"
+            >
+              <div class="flex items-center gap-2.5 min-w-0 pr-3">
+                <Folder v-if="entry.isDir" class="w-4 h-4 text-amber-500 flex-shrink-0 fill-amber-500/20" />
+                <FileText v-else class="w-4 h-4 text-neutral-400 flex-shrink-0" />
+                <span class="truncate" :class="entry.isDir ? 'font-bold text-neutral-900 dark:text-white' : 'text-neutral-700 dark:text-neutral-300'">
+                  {{ entry.name }}
+                </span>
+              </div>
+
+              <div class="flex items-center gap-4 flex-shrink-0 text-[11px] text-neutral-400">
+                <span v-if="!entry.isDir">{{ formatBytes(entry.size) }}</span>
+                <span v-else class="text-[10px] px-1.5 py-0.5 rounded bg-neutral-200/50 dark:bg-neutral-800 text-neutral-500">目录</span>
+                <span>{{ formatDate(entry.modTime) }}</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="px-5 py-3 border-t border-neutral-200/80 dark:border-neutral-800/80 bg-neutral-50/60 dark:bg-neutral-950/60 flex items-center justify-between text-xs text-neutral-500 flex-shrink-0">
+            <span>共 {{ filteredArchiveEntries.length }} 项</span>
+            <button 
+              type="button" 
+              @click="showArchiveModal = false" 
+              class="px-4 py-1.5 rounded-xl bg-neutral-200/80 dark:bg-neutral-800 hover:bg-neutral-300/80 dark:hover:bg-neutral-700 text-neutral-700 dark:text-neutral-300 font-semibold transition-colors cursor-pointer"
+            >
+              关闭
+            </button>
+          </div>
+
+        </div>
+      </div>
+    </Transition>
 
   </div>
 </template>
@@ -1195,6 +1564,42 @@ onUnmounted(() => {
 <style scoped>
 .duration-450 {
   transition-duration: 450ms;
+}
+
+.checkerboard-bg {
+  background-image: linear-gradient(45deg, rgba(128,128,128,0.08) 25%, transparent 25%),
+                    linear-gradient(-45deg, rgba(128,128,128,0.08) 25%, transparent 25%),
+                    linear-gradient(45deg, transparent 75%, rgba(128,128,128,0.08) 75%),
+                    linear-gradient(-45deg, transparent 75%, rgba(128,128,128,0.08) 75%);
+  background-size: 16px 16px;
+  background-position: 0 0, 0 8px, 8px -8px, -8px 0px;
+}
+
+.modal-enter-active,
+.modal-leave-active {
+  transition: opacity 0.24s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.modal-enter-active > div:last-child,
+.modal-leave-active > div:last-child {
+  transition: transform 0.24s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.24s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.modal-enter-from,
+.modal-leave-to {
+  opacity: 0;
+}
+
+.modal-enter-from > div:last-child,
+.modal-leave-to > div:last-child {
+  transform: scale(0.95) translateY(6px);
+  opacity: 0;
+}
+
+.modal-enter-to > div:last-child,
+.modal-leave-from > div:last-child {
+  transform: scale(1) translateY(0);
+  opacity: 1;
 }
 
 @keyframes scaleIn {

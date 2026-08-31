@@ -1,6 +1,9 @@
 package filemanager
 
 import (
+	"archive/tar"
+	"archive/zip"
+	"compress/gzip"
 	"errors"
 	"fmt"
 	"io"
@@ -259,4 +262,162 @@ func SaveUploadedFile(fileHeader *multipart.FileHeader, destDir string) (string,
 	}
 
 	return destPath, nil
+}
+
+type ArchiveEntry struct {
+	Name    string `json:"name"`
+	Size    int64  `json:"size"`
+	ModTime int64  `json:"modTime"`
+	IsDir   bool   `json:"isDir"`
+	Mode    string `json:"mode"`
+}
+
+type ArchiveInspectionResult struct {
+	Path       string         `json:"path"`
+	Filename   string         `json:"filename"`
+	Format     string         `json:"format"`
+	TotalFiles int            `json:"totalFiles"`
+	TotalDirs  int            `json:"totalDirs"`
+	TotalSize  int64          `json:"totalSize"`
+	Truncated  bool           `json:"truncated"`
+	Entries    []ArchiveEntry `json:"entries"`
+}
+
+const MaxArchiveEntries = 5000
+
+func InspectArchive(filePath string) (*ArchiveInspectionResult, error) {
+	cleanPath := CleanPath(filePath)
+
+	info, err := os.Stat(cleanPath)
+	if err != nil {
+		return nil, err
+	}
+	if info.IsDir() {
+		return nil, errors.New("目标路径是一个目录，不是压缩包")
+	}
+
+	lower := strings.ToLower(filepath.Base(cleanPath))
+
+	if strings.HasSuffix(lower, ".zip") {
+		return inspectZip(cleanPath)
+	} else if strings.HasSuffix(lower, ".tar.gz") || strings.HasSuffix(lower, ".tgz") {
+		return inspectTarGz(cleanPath)
+	} else if strings.HasSuffix(lower, ".tar") {
+		return inspectTar(cleanPath)
+	}
+
+	return nil, fmt.Errorf("暂不支持该压缩包格式预览: %s", filepath.Base(cleanPath))
+}
+
+func inspectZip(cleanPath string) (*ArchiveInspectionResult, error) {
+	r, err := zip.OpenReader(cleanPath)
+	if err != nil {
+		return nil, fmt.Errorf("打开 ZIP 归档失败: %v", err)
+	}
+	defer r.Close()
+
+	capacity := len(r.File)
+	if capacity > MaxArchiveEntries {
+		capacity = MaxArchiveEntries
+	}
+
+	res := &ArchiveInspectionResult{
+		Path:     cleanPath,
+		Filename: filepath.Base(cleanPath),
+		Format:   "ZIP",
+		Entries:  make([]ArchiveEntry, 0, capacity),
+	}
+
+	for i, f := range r.File {
+		isDir := f.FileInfo().IsDir() || strings.HasSuffix(f.Name, "/")
+		if isDir {
+			res.TotalDirs++
+		} else {
+			res.TotalFiles++
+			res.TotalSize += int64(f.UncompressedSize64)
+		}
+
+		if len(res.Entries) < MaxArchiveEntries {
+			res.Entries = append(res.Entries, ArchiveEntry{
+				Name:    f.Name,
+				Size:    int64(f.UncompressedSize64),
+				ModTime: f.Modified.Unix(),
+				IsDir:   isDir,
+				Mode:    f.Mode().String(),
+			})
+		} else if i >= MaxArchiveEntries {
+			res.Truncated = true
+		}
+	}
+
+	return res, nil
+}
+
+func inspectTarGz(cleanPath string) (*ArchiveInspectionResult, error) {
+	f, err := os.Open(cleanPath)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+
+	gr, err := gzip.NewReader(f)
+	if err != nil {
+		return nil, fmt.Errorf("解压 gzip 流失败: %v", err)
+	}
+	defer gr.Close()
+
+	return inspectTarReader(gr, cleanPath, "TAR.GZ")
+}
+
+func inspectTar(cleanPath string) (*ArchiveInspectionResult, error) {
+	f, err := os.Open(cleanPath)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+
+	return inspectTarReader(f, cleanPath, "TAR")
+}
+
+func inspectTarReader(r io.Reader, cleanPath, format string) (*ArchiveInspectionResult, error) {
+	tr := tar.NewReader(r)
+
+	res := &ArchiveInspectionResult{
+		Path:     cleanPath,
+		Filename: filepath.Base(cleanPath),
+		Format:   format,
+		Entries:  make([]ArchiveEntry, 0, 128),
+	}
+
+	for {
+		hdr, err := tr.Next()
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			return nil, fmt.Errorf("读取 TAR 格式失败: %v", err)
+		}
+
+		isDir := hdr.Typeflag == tar.TypeDir || strings.HasSuffix(hdr.Name, "/")
+		if isDir {
+			res.TotalDirs++
+		} else {
+			res.TotalFiles++
+			res.TotalSize += hdr.Size
+		}
+
+		if len(res.Entries) < MaxArchiveEntries {
+			res.Entries = append(res.Entries, ArchiveEntry{
+				Name:    hdr.Name,
+				Size:    hdr.Size,
+				ModTime: hdr.ModTime.Unix(),
+				IsDir:   isDir,
+				Mode:    hdr.FileInfo().Mode().String(),
+			})
+		} else {
+			res.Truncated = true
+		}
+	}
+
+	return res, nil
 }

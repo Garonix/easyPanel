@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"os"
 	"strconv"
 	"strings"
 	"time"
@@ -50,6 +51,8 @@ func SetupRouter(r *gin.Engine) {
 		// File Manager
 		api.GET("/files/list", handleListFiles)
 		api.GET("/files/read", handleReadFile)
+		api.GET("/files/raw", handleRawFile)
+		api.GET("/files/archive/inspect", handleInspectArchive)
 		api.POST("/files/save", handleSaveFile)
 		api.POST("/files/create", handleCreateFile)
 		api.POST("/files/rename", handleRenameFile)
@@ -525,6 +528,43 @@ func handleReadFile(c *gin.Context) {
 		"size":    size,
 		"content": content,
 	})
+}
+
+func handleRawFile(c *gin.Context) {
+	path := c.Query("path")
+	if path == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "请指定文件路径"})
+		return
+	}
+
+	cleanPath := filemanager.CleanPath(path)
+	info, err := os.Stat(cleanPath)
+	if err != nil {
+		c.JSON(http.StatusNotFound, gin.H{"error": "文件不存在"})
+		return
+	}
+	if info.IsDir() {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "目标路径是一个目录"})
+		return
+	}
+
+	c.File(cleanPath)
+}
+
+func handleInspectArchive(c *gin.Context) {
+	path := c.Query("path")
+	if path == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "请指定压缩包路径"})
+		return
+	}
+
+	result, err := filemanager.InspectArchive(path)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+
+	c.JSON(http.StatusOK, result)
 }
 
 type SaveFileRequest struct {

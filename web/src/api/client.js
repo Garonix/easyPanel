@@ -280,3 +280,14 @@ export async function uploadFileItem(dir, file) {
   if (!res.ok) throw new Error(data.error || 'Failed to upload file')
   return data
 }
+
+export function getRawFileUrl(path) {
+  return `${API_BASE}/files/raw?path=${encodeURIComponent(path)}`
+}
+
+export async function inspectArchive(path) {
+  const res = await fetch(`${API_BASE}/files/archive/inspect?path=${encodeURIComponent(path)}`)
+  const data = await res.json()
+  if (!res.ok) throw new Error(data.error || 'Failed to inspect archive')
+  return data
+}
