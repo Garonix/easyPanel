@@ -187,6 +187,18 @@ async function initRoot() {
 async function openColumn(path, index) {
   const cleanPath = path || '/'
   
+  if (index < columns.value.length && columns.value[index]?.path === cleanPath) {
+    columns.value = columns.value.slice(0, index + 1)
+    activeColumnIndex.value = index
+    try {
+      const res = await fetchFileList(cleanPath)
+      if (columns.value[index]) {
+        columns.value[index].items = res.items || []
+      }
+    } catch (_) {}
+    return
+  }
+
   columns.value = columns.value.slice(0, index)
 
   const newCol = {
@@ -210,7 +222,42 @@ async function openColumn(path, index) {
     if (columns.value[targetIndex]) {
       columns.value[targetIndex].loading = false
     }
-    scrollToLatestColumn()
+  }
+}
+
+async function navigateToBreadcrumb(crumb, idx) {
+  if (isEditing.value) {
+    if (!exitEditor()) return
+  }
+
+  const cleanPath = crumb.path || '/'
+  if (idx < columns.value.length && columns.value[idx]?.path === cleanPath) {
+    columns.value = columns.value.slice(0, idx + 1)
+    activeColumnIndex.value = idx
+    try {
+      const res = await fetchFileList(cleanPath)
+      if (columns.value[idx]) {
+        columns.value[idx].items = res.items || []
+      }
+    } catch (_) {}
+    return
+  }
+
+  await openColumn(cleanPath, idx)
+}
+
+async function handleEditorSidebarItemClick(item) {
+  if (item.isDir) {
+    if (!exitEditor()) return
+    const lastIndex = columns.value.length - 1
+    if (lastIndex >= 0) {
+      const col = columns.value[lastIndex]
+      col.selectedPath = item.path
+      selectedItem.value = item
+      await openColumn(item.path, lastIndex + 1)
+    }
+  } else {
+    await openEditor(item)
   }
 }
 
@@ -359,11 +406,12 @@ async function handleSaveFile() {
 function exitEditor() {
   if (isContentDirty.value) {
     if (!confirm('当前有未保存的修改，退出后修改将暂存于本地草稿中，确定退出吗？')) {
-      return
+      return false
     }
   }
   isEditing.value = false
   editingFile.value = null
+  return true
 }
 
 function handleEditorKeydown(e) {
@@ -609,7 +657,7 @@ onUnmounted(() => {
         </div>
         <template v-for="(crumb, idx) in currentBreadcrumbs" :key="crumb.path">
           <button 
-            @click="openColumn(crumb.path, idx)"
+            @click="navigateToBreadcrumb(crumb, idx)"
             class="px-2 py-1 rounded-lg hover:bg-neutral-100 dark:hover:bg-neutral-800 hover:text-neutral-900 dark:hover:text-white transition-colors truncate max-w-[160px] cursor-pointer"
             :class="{ 'font-bold text-neutral-900 dark:text-white bg-neutral-100/60 dark:bg-neutral-800/60': idx === currentBreadcrumbs.length - 1 }"
           >
@@ -711,10 +759,90 @@ onUnmounted(() => {
       </div>
     </div>
 
-    <div class="card-base overflow-hidden bg-white dark:bg-neutral-900 border border-neutral-200/80 dark:border-neutral-800/80 rounded-2xl h-[calc(100vh-210px)] min-h-[520px] shadow-sm">
+    <div class="card-base overflow-hidden bg-white dark:bg-neutral-900 border border-neutral-200/80 dark:border-neutral-800/80 rounded-2xl h-[calc(100vh-210px)] min-h-[520px] shadow-sm relative">
       
-      <div v-if="isEditing" class="flex h-full w-full">
-        
+      <!-- MODE B: Track-Level Sliding Miller Columns (Base Layer) -->
+      <div class="h-full w-full overflow-hidden relative bg-white dark:bg-neutral-900">
+        <div 
+          class="flex h-full transition-all duration-450 ease-[cubic-bezier(0.2,0.9,0.2,1)] divide-x divide-neutral-200/80 dark:divide-neutral-800/80"
+          :style="trackStyle"
+        >
+          <div 
+            v-for="(col, index) in columns" 
+            :key="col.path"
+            class="h-full flex flex-col flex-shrink-0 overflow-hidden bg-white dark:bg-neutral-900 transition-all duration-450 ease-[cubic-bezier(0.2,0.9,0.2,1)]"
+            :style="columnStyle"
+          >
+            <div class="p-3.5 border-b border-neutral-200/80 dark:border-neutral-800/80 flex items-center justify-between bg-neutral-50/60 dark:bg-neutral-950/50 flex-shrink-0">
+              <span class="text-xs font-bold text-neutral-800 dark:text-neutral-200 truncate">
+                {{ col.path === '/' ? '根目录 (/)' : col.path.split('/').pop() }}
+              </span>
+              <span class="text-[10px] font-mono px-2 py-0.5 rounded-full bg-neutral-200/70 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-400 font-semibold flex-shrink-0">
+                {{ col.items.length }} 项
+              </span>
+            </div>
+
+            <div class="flex-1 overflow-y-auto p-2 space-y-1 custom-scrollbar">
+              <div v-if="col.loading" class="p-6 text-center text-xs text-neutral-400">
+                <RefreshCw class="w-5 h-5 animate-spin mx-auto mb-2 text-indigo-500" />
+                <span>加载中...</span>
+              </div>
+
+              <div v-else-if="col.items.length === 0" class="p-8 text-center text-xs text-neutral-400">
+                <Folder class="w-8 h-8 mx-auto mb-2 text-neutral-300 dark:text-neutral-700 stroke-1" />
+                <span>空目录</span>
+              </div>
+
+              <div
+                v-else
+                v-for="item in col.items"
+                :key="item.path"
+                @click="handleItemClick(item, index)"
+                @dblclick="handleItemDoubleClick(item, index)"
+                @contextmenu="openContextMenu($event, item, index)"
+                class="group flex items-center justify-between px-3 py-2 rounded-xl text-xs cursor-pointer select-none border border-transparent hover:bg-neutral-100/80 dark:hover:bg-neutral-800/60"
+                :class="col.selectedPath === item.path 
+                  ? 'bg-indigo-500/10 dark:bg-indigo-500/15 text-indigo-600 dark:text-indigo-400 font-semibold border-indigo-500/20' 
+                  : 'text-neutral-700 dark:text-neutral-300'"
+              >
+                <div class="flex items-center gap-2.5 min-w-0 pr-2">
+                  <component 
+                    :is="getFileIconMeta(item).icon" 
+                    class="w-4 h-4 flex-shrink-0" 
+                    :class="getFileIconMeta(item).colorClass" 
+                  />
+                  <span class="truncate">{{ item.name }}</span>
+                </div>
+
+                <div class="flex items-center gap-2 flex-shrink-0">
+                  <span v-if="!item.isDir" class="text-[10px] text-neutral-400 font-mono">
+                    {{ formatBytes(item.size) }}
+                  </span>
+                  <ChevronRight 
+                    v-if="item.isDir" 
+                    class="w-3.5 h-3.5" 
+                    :class="col.selectedPath === item.path ? 'text-indigo-500' : 'text-neutral-400'"
+                  />
+                  <button 
+                    @click.stop="openContextMenu($event, item, index)" 
+                    class="opacity-0 group-hover:opacity-100 p-1 hover:bg-neutral-200 dark:hover:bg-neutral-700 rounded-lg transition-opacity"
+                  >
+                    <MoreVertical class="w-3 h-3 text-neutral-400" />
+                  </button>
+                </div>
+              </div>
+            </div>
+
+          </div>
+        </div>
+      </div>
+
+      <!-- MODE A: Online File Editor (Sliding Top Layer) -->
+      <div 
+        class="absolute inset-0 z-20 flex h-full w-full bg-white dark:bg-neutral-900 transition-transform duration-450 ease-[cubic-bezier(0.2,0.9,0.2,1)]"
+        :class="isEditing ? 'translate-x-0 pointer-events-auto' : 'translate-x-full pointer-events-none'"
+      >
+        <!-- Left 1 Column: Sibling File Tree -->
         <div class="w-1/4 min-w-[240px] max-w-[320px] border-r border-neutral-200/80 dark:border-neutral-800/80 flex flex-col h-full bg-neutral-50/50 dark:bg-neutral-950/40">
           <div class="p-3.5 border-b border-neutral-200/80 dark:border-neutral-800/80 flex items-center justify-between">
             <span class="text-xs font-bold text-neutral-800 dark:text-neutral-200 truncate">
@@ -734,8 +862,8 @@ onUnmounted(() => {
               <div 
                 v-for="item in columns[columns.length - 1].items" 
                 :key="item.path"
-                @click="openEditor(item)"
-                class="flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs transition-all duration-150 cursor-pointer"
+                @click="handleEditorSidebarItemClick(item)"
+                class="flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs transition-colors duration-150 cursor-pointer"
                 :class="editingFile && editingFile.path === item.path 
                   ? 'bg-indigo-500/10 dark:bg-indigo-500/15 text-indigo-600 dark:text-indigo-400 font-semibold' 
                   : 'text-neutral-600 dark:text-neutral-400 hover:bg-neutral-100 dark:hover:bg-neutral-800/60'"
@@ -751,7 +879,8 @@ onUnmounted(() => {
           </div>
         </div>
 
-        <div class="flex-1 flex flex-col h-full overflow-hidden bg-white dark:bg-neutral-900 animate-column-enter">
+        <!-- Right 3 Columns: Code Editor Area -->
+        <div class="flex-1 flex flex-col h-full overflow-hidden bg-white dark:bg-neutral-900">
           
           <div class="px-5 py-3 border-b border-neutral-200/80 dark:border-neutral-800/80 flex items-center justify-between bg-neutral-50/60 dark:bg-neutral-950/60 backdrop-blur-sm">
             <div class="flex items-center gap-2.5 min-w-0">
@@ -850,85 +979,6 @@ onUnmounted(() => {
 
         </div>
 
-      </div>
-
-      <!-- MODE B: Track-Level Sliding Miller Columns -->
-      <div 
-        v-else 
-        class="h-full w-full overflow-hidden relative bg-white dark:bg-neutral-900"
-      >
-        <div 
-          class="flex h-full transition-all duration-350 ease-[cubic-bezier(0.16,1,0.3,1)] divide-x divide-neutral-200/80 dark:divide-neutral-800/80"
-          :style="trackStyle"
-        >
-          <div 
-            v-for="(col, index) in columns" 
-            :key="col.path"
-            class="h-full flex flex-col flex-shrink-0 overflow-hidden bg-white dark:bg-neutral-900 transition-all duration-350 ease-[cubic-bezier(0.16,1,0.3,1)]"
-            :style="columnStyle"
-          >
-            <div class="p-3.5 border-b border-neutral-200/80 dark:border-neutral-800/80 flex items-center justify-between bg-neutral-50/60 dark:bg-neutral-950/50 flex-shrink-0">
-              <span class="text-xs font-bold text-neutral-800 dark:text-neutral-200 truncate">
-                {{ col.path === '/' ? '根目录 (/)' : col.path.split('/').pop() }}
-              </span>
-              <span class="text-[10px] font-mono px-2 py-0.5 rounded-full bg-neutral-200/70 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-400 font-semibold flex-shrink-0">
-                {{ col.items.length }} 项
-              </span>
-            </div>
-
-            <div class="flex-1 overflow-y-auto p-2 space-y-1 custom-scrollbar">
-              <div v-if="col.loading" class="p-6 text-center text-xs text-neutral-400">
-                <RefreshCw class="w-5 h-5 animate-spin mx-auto mb-2 text-indigo-500" />
-                <span>加载中...</span>
-              </div>
-
-              <div v-else-if="col.items.length === 0" class="p-8 text-center text-xs text-neutral-400">
-                <Folder class="w-8 h-8 mx-auto mb-2 text-neutral-300 dark:text-neutral-700 stroke-1" />
-                <span>空目录</span>
-              </div>
-
-              <div
-                v-else
-                v-for="item in col.items"
-                :key="item.path"
-                @click="handleItemClick(item, index)"
-                @dblclick="handleItemDoubleClick(item, index)"
-                @contextmenu="openContextMenu($event, item, index)"
-                class="group flex items-center justify-between px-3 py-2 rounded-xl text-xs cursor-pointer select-none border border-transparent hover:bg-neutral-100/80 dark:hover:bg-neutral-800/60"
-                :class="col.selectedPath === item.path 
-                  ? 'bg-indigo-500/10 dark:bg-indigo-500/15 text-indigo-600 dark:text-indigo-400 font-semibold border-indigo-500/20' 
-                  : 'text-neutral-700 dark:text-neutral-300'"
-              >
-                <div class="flex items-center gap-2.5 min-w-0 pr-2">
-                  <component 
-                    :is="getFileIconMeta(item).icon" 
-                    class="w-4 h-4 flex-shrink-0" 
-                    :class="getFileIconMeta(item).colorClass" 
-                  />
-                  <span class="truncate">{{ item.name }}</span>
-                </div>
-
-                <div class="flex items-center gap-2 flex-shrink-0">
-                  <span v-if="!item.isDir" class="text-[10px] text-neutral-400 font-mono">
-                    {{ formatBytes(item.size) }}
-                  </span>
-                  <ChevronRight 
-                    v-if="item.isDir" 
-                    class="w-3.5 h-3.5" 
-                    :class="col.selectedPath === item.path ? 'text-indigo-500' : 'text-neutral-400'"
-                  />
-                  <button 
-                    @click.stop="openContextMenu($event, item, index)" 
-                    class="opacity-0 group-hover:opacity-100 p-1 hover:bg-neutral-200 dark:hover:bg-neutral-700 rounded-lg transition-opacity"
-                  >
-                    <MoreVertical class="w-3 h-3 text-neutral-400" />
-                  </button>
-                </div>
-              </div>
-            </div>
-
-          </div>
-        </div>
       </div>
 
     </div>
@@ -1150,6 +1200,10 @@ onUnmounted(() => {
 </template>
 
 <style scoped>
+.duration-450 {
+  transition-duration: 450ms;
+}
+
 @keyframes scaleIn {
   from {
     opacity: 0;
