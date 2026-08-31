@@ -9,12 +9,10 @@ import (
 	"io"
 	"mime/multipart"
 	"os"
-	"os/user"
 	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
-	"syscall"
 )
 
 type FileItem struct {
@@ -101,19 +99,7 @@ func buildFileItem(name, fullPath string, info os.FileInfo) FileItem {
 	}
 
 	octalMode := fmt.Sprintf("%04o", mode.Perm())
-	uid := 0
-	gid := 0
-	ownerStr := "root"
-
-	if stat, ok := info.Sys().(*syscall.Stat_t); ok {
-		uid = int(stat.Uid)
-		gid = int(stat.Gid)
-		if u, err := user.LookupId(strconv.Itoa(uid)); err == nil {
-			ownerStr = u.Username
-		} else {
-			ownerStr = strconv.Itoa(uid)
-		}
-	}
+	uid, gid, ownerStr := getFileOwnerInfo(info)
 
 	ext := strings.ToLower(filepath.Ext(name))
 	isText := isDir == false && (textExtensions[ext] || info.Size() <= 512*1024)
@@ -236,7 +222,7 @@ func ChangePermissions(targetPath string, octalMode string) error {
 
 func ChangeOwner(targetPath string, uid, gid int) error {
 	cleanPath := CleanPath(targetPath)
-	return os.Chown(cleanPath, uid, gid)
+	return changeOwnerPlatform(cleanPath, uid, gid)
 }
 
 func SaveUploadedFile(fileHeader *multipart.FileHeader, destDir string) (string, error) {
