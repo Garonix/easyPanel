@@ -575,13 +575,26 @@ async function handleFileSelected(e) {
 }
 
 async function refreshCurrentFolder() {
+  if (isEditing.value) {
+    if (!exitEditor()) return
+  }
   if (columns.value.length === 0) {
     await initRoot()
     return
   }
   const lastIndex = columns.value.length - 1
   const lastCol = columns.value[lastIndex]
-  await openColumn(lastCol.path, lastIndex)
+  if (lastCol) {
+    lastCol.loading = true
+    try {
+      const res = await fetchFileList(lastCol.path)
+      lastCol.items = res.items || []
+    } catch (err) {
+      emit('notify', { message: `刷新失败: ${err.message}`, type: 'error' })
+    } finally {
+      lastCol.loading = false
+    }
+  }
 }
 
 function copyTerminalViCommand(path) {
@@ -669,6 +682,14 @@ onUnmounted(() => {
 
       <div class="flex items-center gap-2 flex-wrap">
         
+        <button 
+          @click="refreshCurrentFolder"
+          class="p-2 bg-neutral-100 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-300 rounded-xl hover:bg-neutral-200 dark:hover:bg-neutral-700 transition-colors cursor-pointer"
+          title="刷新目录"
+        >
+          <RefreshCw class="w-3.5 h-3.5" />
+        </button>
+
         <div class="relative group">
           <button 
             class="flex items-center gap-1.5 px-3.5 py-1.5 bg-neutral-900 text-white dark:bg-white dark:text-neutral-900 rounded-xl text-xs font-semibold hover:opacity-90 transition-opacity shadow-sm cursor-pointer"
@@ -708,34 +729,6 @@ onUnmounted(() => {
           class="hidden" 
           @change="handleFileSelected" 
         />
-
-        <button 
-          @click="refreshCurrentFolder"
-          class="p-2 bg-neutral-100 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-300 rounded-xl hover:bg-neutral-200 dark:hover:bg-neutral-700 transition-colors cursor-pointer"
-          title="刷新目录"
-        >
-          <RefreshCw class="w-3.5 h-3.5" />
-        </button>
-
-        <button 
-          @click="openEditor(selectedItem)"
-          :disabled="!selectedItem || selectedItem.isDir"
-          class="flex items-center gap-1.5 px-3 py-1.5 bg-neutral-100 dark:bg-neutral-800 disabled:opacity-40 text-neutral-700 dark:text-neutral-300 rounded-xl text-xs font-medium hover:bg-neutral-200 dark:hover:bg-neutral-700 transition-colors cursor-pointer"
-          title="在线编辑选中文件"
-        >
-          <Edit3 class="w-3.5 h-3.5 text-indigo-500" />
-          <span>编辑</span>
-        </button>
-
-        <button 
-          @click="triggerRename(null)"
-          :disabled="!selectedItem"
-          class="flex items-center gap-1.5 px-3 py-1.5 bg-neutral-100 dark:bg-neutral-800 disabled:opacity-40 text-neutral-700 dark:text-neutral-300 rounded-xl text-xs font-medium hover:bg-neutral-200 dark:hover:bg-neutral-700 transition-colors cursor-pointer"
-          title="重命名选中项"
-        >
-          <Edit3 class="w-3.5 h-3.5" />
-          <span>重命名</span>
-        </button>
 
         <button 
           @click="triggerProps(null)"
