@@ -835,7 +835,7 @@ onUnmounted(() => {
                   v-model="serverForm.name"
                   type="text"
                   required
-                  placeholder="例如: 🇭🇰 香港 VPS / 🏠 家用 NAS"
+                  placeholder="例如: 香港 VPS / 家用 NAS"
                   class="w-full px-3 py-2 rounded-lg bg-neutral-50 dark:bg-neutral-950 border border-neutral-200 dark:border-neutral-800 text-neutral-900 dark:text-white placeholder-neutral-400 focus:outline-none focus:ring-1 focus:ring-indigo-500 text-xs"
                 />
               </div>

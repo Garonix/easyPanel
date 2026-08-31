@@ -121,6 +121,12 @@ func setupFrontend(r *gin.Engine) {
 			cleanPath = "index.html"
 		}
 
+		if cleanPath == "index.html" {
+			c.Writer.Header().Set("Cache-Control", "no-cache, no-store, must-revalidate")
+			c.Writer.Header().Set("Pragma", "no-cache")
+			c.Writer.Header().Set("Expires", "0")
+		}
+
 		if f, err := distFS.Open(cleanPath); err == nil {
 			_ = f.Close()
 			fileServer.ServeHTTP(c.Writer, c.Request)
@@ -130,6 +136,9 @@ func setupFrontend(r *gin.Engine) {
 		// SPA Fallback to index.html
 		if indexFile, err := distFS.Open("index.html"); err == nil {
 			_ = indexFile.Close()
+			c.Writer.Header().Set("Cache-Control", "no-cache, no-store, must-revalidate")
+			c.Writer.Header().Set("Pragma", "no-cache")
+			c.Writer.Header().Set("Expires", "0")
 			c.Request.URL.Path = "/"
 			fileServer.ServeHTTP(c.Writer, c.Request)
 			return

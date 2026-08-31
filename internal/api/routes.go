@@ -6,11 +6,13 @@ import (
 	"fmt"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"easypanel/internal/collector"
 	"easypanel/internal/config"
 	"easypanel/internal/docker"
+	"easypanel/internal/filemanager"
 	"easypanel/internal/terminal"
 
 	"github.com/gin-gonic/gin"
@@ -44,6 +46,17 @@ func SetupRouter(r *gin.Engine) {
 		api.GET("/docker/container/exec/ws", terminal.HandleContainerExec)
 		api.GET("/docker/scan-paths", handleGetDockerScanPaths)
 		api.POST("/docker/scan-paths", handleSetDockerScanPaths)
+
+		// File Manager
+		api.GET("/files/list", handleListFiles)
+		api.GET("/files/read", handleReadFile)
+		api.POST("/files/save", handleSaveFile)
+		api.POST("/files/create", handleCreateFile)
+		api.POST("/files/rename", handleRenameFile)
+		api.POST("/files/delete", handleDeleteFile)
+		api.POST("/files/chmod", handleChmodFile)
+		api.POST("/files/chown", handleChownFile)
+		api.POST("/files/upload", handleUploadFile)
 
 		// Terminal
 		api.GET("/terminal/ws", terminal.HandleHostTerminal)
@@ -468,5 +481,199 @@ func handleUpdatePort(c *gin.Context) {
 		"message": fmt.Sprintf("端口已成功更新为 %d，服务正在重启...", req.Port),
 		"port":    req.Port,
 	})
+}
+
+// File Manager Handlers
+
+func handleListFiles(c *gin.Context) {
+	path := c.DefaultQuery("path", "/")
+	items, err := filemanager.ListDirectory(path)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{
+		"path":  filemanager.CleanPath(path),
+		"items": items,
+	})
+}
+
+func handleReadFile(c *gin.Context) {
+	path := c.Query("path")
+	if path == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "请指定文件路径"})
+		return
+	}
+
+	content, size, err := filemanager.ReadFile(path)
+	if err != nil {
+		if strings.HasPrefix(err.Error(), "FILE_TOO_LARGE:") {
+			c.JSON(http.StatusRequestEntityTooLarge, gin.H{
+				"error":   "FILE_TOO_LARGE",
+				"size":    size,
+				"message": fmt.Sprintf("文件过大 (%.2f MB)，超过在线编辑限制 (2MB)", float64(size)/(1024*1024)),
+				"path":    path,
+			})
+			return
+		}
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"path":    filemanager.CleanPath(path),
+		"size":    size,
+		"content": content,
+	})
+}
+
+type SaveFileRequest struct {
+	Path    string `json:"path" binding:"required"`
+	Content string `json:"content"`
+}
+
+func handleSaveFile(c *gin.Context) {
+	var req SaveFileRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "无效的保存参数"})
+		return
+	}
+
+	if err := filemanager.WriteFile(req.Path, req.Content); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{"message": "文件保存成功", "path": req.Path})
+}
+
+type CreateItemRequest struct {
+	Path  string `json:"path" binding:"required"`
+	IsDir bool   `json:"isDir"`
+}
+
+func handleCreateFile(c *gin.Context) {
+	var req CreateItemRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "无效的创建参数"})
+		return
+	}
+
+	if err := filemanager.CreateItem(req.Path, req.IsDir); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{"message": "创建成功", "path": req.Path})
+}
+
+type RenameItemRequest struct {
+	OldPath string `json:"oldPath" binding:"required"`
+	NewPath string `json:"newPath" binding:"required"`
+}
+
+func handleRenameFile(c *gin.Context) {
+	var req RenameItemRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "无效的重命名参数"})
+		return
+	}
+
+	if err := filemanager.RenameOrMove(req.OldPath, req.NewPath); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{"message": "重命名成功", "newPath": req.NewPath})
+}
+
+type DeleteItemRequest struct {
+	Path  string   `json:"path"`
+	Paths []string `json:"paths"`
+}
+
+func handleDeleteFile(c *gin.Context) {
+	var req DeleteItemRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "无效的删除请求"})
+		return
+	}
+
+	targets := req.Paths
+	if len(targets) == 0 && req.Path != "" {
+		targets = []string{req.Path}
+	}
+
+	if len(targets) == 0 {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "请提供待删除的文件或目录路径"})
+		return
+	}
+
+	for _, t := range targets {
+		if err := filemanager.DeleteItem(t); err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": fmt.Sprintf("删除 %s 失败: %s", t, err.Error())})
+			return
+		}
+	}
+
+	c.JSON(http.StatusOK, gin.H{"message": "删除成功", "count": len(targets)})
+}
+
+type ChmodRequest struct {
+	Path string `json:"path" binding:"required"`
+	Mode string `json:"mode" binding:"required"`
+}
+
+func handleChmodFile(c *gin.Context) {
+	var req ChmodRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "无效的权限修改参数"})
+		return
+	}
+
+	if err := filemanager.ChangePermissions(req.Path, req.Mode); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{"message": "权限修改成功", "mode": req.Mode})
+}
+
+type ChownRequest struct {
+	Path string `json:"path" binding:"required"`
+	UID  int    `json:"uid"`
+	GID  int    `json:"gid"`
+}
+
+func handleChownFile(c *gin.Context) {
+	var req ChownRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "无效的所有者修改参数"})
+		return
+	}
+
+	if err := filemanager.ChangeOwner(req.Path, req.UID, req.GID); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{"message": "所有者修改成功"})
+}
+
+func handleUploadFile(c *gin.Context) {
+	dir := c.DefaultPostForm("dir", "/")
+	file, err := c.FormFile("file")
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "请选择上传文件"})
+		return
+	}
+
+	destPath, err := filemanager.SaveUploadedFile(file, dir)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{"message": "文件上传成功", "path": destPath})
 }
 

@@ -7,7 +7,8 @@ import {
   SlidersHorizontal,
   Zap,
   Layers,
-  Cpu
+  Cpu,
+  X
 } from 'lucide-vue-next'
 import { fetchProcesses, killProcess, formatBytes } from '../api/client'
 
@@ -82,7 +83,9 @@ onMounted(() => {
           placeholder="搜索进程名、PID、用户或启动命令..."
           class="w-full pl-9 pr-4 py-2 text-xs rounded-lg bg-neutral-100 dark:bg-neutral-950 border border-neutral-200 dark:border-neutral-800 focus:outline-none focus:ring-1 focus:ring-neutral-400 dark:focus:ring-neutral-600 text-neutral-900 dark:text-white placeholder-neutral-400 font-mono transition-all"
         />
-        <span v-if="searchQuery" @click="searchQuery = ''" class="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-neutral-400 hover:text-neutral-600 cursor-pointer">✕</span>
+        <button v-if="searchQuery" @click="searchQuery = ''" class="absolute right-3 top-1/2 -translate-y-1/2 text-neutral-400 hover:text-neutral-600 dark:hover:text-neutral-200 cursor-pointer">
+          <X class="w-3.5 h-3.5" />
+        </button>
       </div>
 
       <!-- Sorting & Actions -->

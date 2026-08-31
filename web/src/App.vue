@@ -1,10 +1,11 @@
 <script setup>
-import { ref, onMounted, onUnmounted } from 'vue'
+import { ref, computed, onMounted, onUnmounted } from 'vue'
 import { Terminal as TerminalIcon } from 'lucide-vue-next'
 import Navbar from './components/Navbar.vue'
 import Dashboard from './components/Dashboard.vue'
 import ProcessNetworkView from './components/ProcessNetworkView.vue'
 import DockerView from './components/DockerView.vue'
+import FileManagerView from './components/FileManagerView.vue'
 import MatrixView from './components/MatrixView.vue'
 import TerminalSidebar from './components/TerminalSidebar.vue'
 import LogDrawer from './components/LogDrawer.vue'
@@ -12,8 +13,19 @@ import ExecModal from './components/ExecModal.vue'
 import Toast from './components/Toast.vue'
 import { listenSystemStream, fetchOverview } from './api/client'
 
-// Tabs: 4 core tabs
+// Tabs
 const currentTab = ref('dashboard')
+
+const currentTabComponent = computed(() => {
+  switch (currentTab.value) {
+    case 'dashboard': return Dashboard
+    case 'process-network': return ProcessNetworkView
+    case 'docker': return DockerView
+    case 'files': return FileManagerView
+    case 'matrix': return MatrixView
+    default: return Dashboard
+  }
+})
 
 // Left Sidebar Terminal State - Default Hidden
 const isTerminalOpen = ref(false)
@@ -110,7 +122,8 @@ function handleKeydown(e) {
   if (e.key === '1') currentTab.value = 'dashboard'
   if (e.key === '2') currentTab.value = 'process-network'
   if (e.key === '3') currentTab.value = 'docker'
-  if (e.key === '4') currentTab.value = 'matrix'
+  if (e.key === '4') currentTab.value = 'files'
+  if (e.key === '5') currentTab.value = 'matrix'
   if (e.key === '`' || e.key === '~') {
     e.preventDefault()
     toggleTerminal()
@@ -191,7 +204,7 @@ onUnmounted(() => {
       <!-- Scrollable Main Content Area -->
       <main class="flex-1 overflow-y-auto px-4 sm:px-6 lg:px-8 py-6">
         <div class="max-w-7xl mx-auto w-full">
-          <!-- Tab Content Transition -->
+          <!-- Tab Content Transition with KeepAlive to preserve editor & view state -->
           <Transition
             mode="out-in"
             enter-active-class="transition-opacity duration-150 ease-out"
@@ -201,28 +214,16 @@ onUnmounted(() => {
             leave-from-class="opacity-100"
             leave-to-class="opacity-0"
           >
-            <Dashboard 
-              v-if="currentTab === 'dashboard'" 
-              :data="systemData"
-              @notify="showNotification"
-            />
-
-            <ProcessNetworkView 
-              v-else-if="currentTab === 'process-network'" 
-              @notify="showNotification"
-            />
-
-            <DockerView 
-              v-else-if="currentTab === 'docker'" 
-              @notify="showNotification"
-              @viewLogs="openLogs"
-              @viewExec="openExec"
-            />
-
-            <MatrixView 
-              v-else-if="currentTab === 'matrix'" 
-              @notify="showNotification"
-            />
+            <KeepAlive>
+              <component 
+                :is="currentTabComponent" 
+                :data="systemData"
+                @notify="showNotification"
+                @viewLogs="openLogs"
+                @viewExec="openExec"
+                @openTerminal="toggleTerminal"
+              />
+            </KeepAlive>
           </Transition>
         </div>
       </main>
@@ -230,8 +231,8 @@ onUnmounted(() => {
       <!-- Footer at the bottom of the right pane -->
       <footer class="border-t border-neutral-200 dark:border-neutral-800/80 py-3.5 text-center text-xs text-neutral-400 font-mono flex-shrink-0 bg-white/50 dark:bg-neutral-950/50">
         <div class="max-w-7xl mx-auto px-4 flex flex-col sm:flex-row items-center justify-between gap-2">
-          <span>easyPanel · 极简轻量运维面板</span>
-          <span class="text-[11px] text-neutral-400">快捷键: 1 概览 · 2 进程与端口 · 3 Docker · 4 服务器矩阵 · ` 终端</span>
+          <span>EasyPanel · 极简轻量运维面板</span>
+          <span class="text-[11px] text-neutral-400">快捷键: 1 概览 · 2 进程与端口 · 3 Docker · 4 文件管理 · 5 服务器矩阵 · ` 终端</span>
         </div>
       </footer>
 

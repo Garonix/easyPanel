@@ -1,4 +1,6 @@
 <script setup>
+import { X } from 'lucide-vue-next'
+
 defineProps({
   toasts: {
     type: Array,
@@ -46,7 +48,7 @@ const emit = defineEmits(['close'])
           @click="emit('close', toast.id)"
           class="ml-3 text-neutral-400 hover:text-neutral-600 dark:hover:text-neutral-200 transition-colors p-1"
         >
-          ✕
+          <X class="w-3.5 h-3.5" />
         </button>
       </div>
     </TransitionGroup>

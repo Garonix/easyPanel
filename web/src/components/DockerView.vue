@@ -950,7 +950,7 @@ onUnmounted(() => {
               </div>
               <div class="pt-2 text-[11px] border-t border-neutral-200/50 dark:border-neutral-800/50 space-y-1.5">
                 <div class="font-semibold text-rose-600 dark:text-rose-400 flex items-center gap-1">
-                  <span>⚠️ 清除操作说明：</span>
+                  <span>清除操作说明：</span>
                 </div>
                 <ul class="list-disc list-inside space-y-1 text-neutral-600 dark:text-neutral-400">
                   <li>执行 <code class="font-mono bg-neutral-200/60 dark:bg-neutral-800 px-1 py-0.5 rounded text-[10px]">docker compose down -v</code> 停止并移除关联容器与网络</li>

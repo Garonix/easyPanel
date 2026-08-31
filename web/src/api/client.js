@@ -181,3 +181,102 @@ export async function updatePanelPort(port) {
   if (!res.ok) throw new Error(data.error || 'Failed to update port')
   return data
 }
+
+// File Manager API
+export async function fetchFileList(path = '/') {
+  const res = await fetch(`${API_BASE}/files/list?path=${encodeURIComponent(path)}`)
+  const data = await res.json()
+  if (!res.ok) throw new Error(data.error || 'Failed to fetch directory')
+  return data
+}
+
+export async function readFileContent(path) {
+  const res = await fetch(`${API_BASE}/files/read?path=${encodeURIComponent(path)}`)
+  const data = await res.json()
+  if (!res.ok) {
+    const err = new Error(data.message || data.error || 'Failed to read file')
+    err.status = res.status
+    err.payload = data
+    throw err
+  }
+  return data
+}
+
+export async function saveFileContent(path, content) {
+  const res = await fetch(`${API_BASE}/files/save`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ path, content })
+  })
+  const data = await res.json()
+  if (!res.ok) throw new Error(data.error || 'Failed to save file')
+  return data
+}
+
+export async function createFileItem(path, isDir = false) {
+  const res = await fetch(`${API_BASE}/files/create`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ path, isDir })
+  })
+  const data = await res.json()
+  if (!res.ok) throw new Error(data.error || 'Failed to create item')
+  return data
+}
+
+export async function renameFileItem(oldPath, newPath) {
+  const res = await fetch(`${API_BASE}/files/rename`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ oldPath, newPath })
+  })
+  const data = await res.json()
+  if (!res.ok) throw new Error(data.error || 'Failed to rename item')
+  return data
+}
+
+export async function deleteFileItems(paths) {
+  const res = await fetch(`${API_BASE}/files/delete`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ paths: Array.isArray(paths) ? paths : [paths] })
+  })
+  const data = await res.json()
+  if (!res.ok) throw new Error(data.error || 'Failed to delete items')
+  return data
+}
+
+export async function chmodFileItem(path, mode) {
+  const res = await fetch(`${API_BASE}/files/chmod`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ path, mode })
+  })
+  const data = await res.json()
+  if (!res.ok) throw new Error(data.error || 'Failed to update permissions')
+  return data
+}
+
+export async function chownFileItem(path, uid, gid) {
+  const res = await fetch(`${API_BASE}/files/chown`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ path, uid: Number(uid), gid: Number(gid) })
+  })
+  const data = await res.json()
+  if (!res.ok) throw new Error(data.error || 'Failed to update owner')
+  return data
+}
+
+export async function uploadFileItem(dir, file) {
+  const formData = new FormData()
+  formData.append('dir', dir)
+  formData.append('file', file)
+  const res = await fetch(`${API_BASE}/files/upload`, {
+    method: 'POST',
+    body: formData
+  })
+  const data = await res.json()
+  if (!res.ok) throw new Error(data.error || 'Failed to upload file')
+  return data
+}

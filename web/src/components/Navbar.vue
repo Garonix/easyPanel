@@ -14,7 +14,8 @@ import {
   ChevronDown,
   ExternalLink,
   Plus,
-  Settings
+  Settings,
+  Folder
 } from 'lucide-vue-next'
 import SettingsModal from './SettingsModal.vue'
 
@@ -44,6 +45,7 @@ const tabs = [
   { id: 'dashboard', label: '硬件概览', icon: Activity },
   { id: 'process-network', label: '进程与端口', icon: ListTree },
   { id: 'docker', label: 'Docker 栈', icon: Boxes },
+  { id: 'files', label: '文件管理', icon: Folder },
   { id: 'matrix', label: '服务器矩阵', icon: LayoutGrid },
 ]
 
@@ -128,7 +130,7 @@ onUnmounted(() => {
           </div>
           <div>
             <div class="flex items-center gap-2">
-              <span class="font-bold text-base tracking-tight text-neutral-900 dark:text-white">easyPanel</span>
+              <span class="font-bold text-base tracking-tight text-neutral-900 dark:text-white">EasyPanel</span>
               <span 
                 class="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-mono font-semibold"
                 :class="isConnected ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20' : 'bg-rose-500/10 text-rose-600 dark:text-rose-400 border border-rose-500/20'"
