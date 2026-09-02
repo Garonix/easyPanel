@@ -739,7 +739,7 @@ onUnmounted(() => {
         leave-to-class="opacity-0 scale-95"
       >
         <div v-if="showDeleteModal" class="fixed inset-0 z-50 flex items-center justify-center p-4">
-          <div class="fixed inset-0 bg-black/60 backdrop-blur-sm" @click="showDeleteModal = false"></div>
+          <div class="fixed inset-0 bg-black/15 dark:bg-black/35 backdrop-blur-md transition-all" @click="showDeleteModal = false"></div>
 
           <div class="relative w-full max-w-sm card-base bg-white dark:bg-neutral-900 p-6 shadow-2xl border border-neutral-200 dark:border-neutral-800 rounded-2xl z-10 font-sans">
             <div class="flex items-center gap-3 text-rose-600 dark:text-rose-400 mb-3">
@@ -805,7 +805,7 @@ onUnmounted(() => {
       >
         <div v-if="showAddModal" class="fixed inset-0 z-50 flex items-center justify-center p-4">
           <!-- Backdrop -->
-          <div class="fixed inset-0 bg-black/60 backdrop-blur-sm" @click="closeAddModal"></div>
+          <div class="fixed inset-0 bg-black/15 dark:bg-black/35 backdrop-blur-md transition-all" @click="closeAddModal"></div>
 
           <!-- Dialog Window -->
           <div class="relative w-full max-w-md card-base bg-white dark:bg-neutral-900 p-6 shadow-2xl border border-neutral-200 dark:border-neutral-800 rounded-2xl z-10 font-sans">
@@ -915,7 +915,7 @@ onUnmounted(() => {
         leave-to-class="opacity-0 scale-95"
       >
         <div v-if="showExportModal" class="fixed inset-0 z-50 flex items-center justify-center p-4">
-          <div class="fixed inset-0 bg-black/60 backdrop-blur-sm" @click="showExportModal = false"></div>
+          <div class="fixed inset-0 bg-black/15 dark:bg-black/35 backdrop-blur-md transition-all" @click="showExportModal = false"></div>
 
           <div class="relative w-full max-w-lg card-base bg-white dark:bg-neutral-900 p-6 shadow-2xl border border-neutral-200 dark:border-neutral-800 rounded-2xl z-10 font-sans">
             <div class="flex items-center justify-between pb-3 border-b border-neutral-100 dark:border-neutral-800">

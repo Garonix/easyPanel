@@ -1177,7 +1177,7 @@ onUnmounted(() => {
 
     <Transition name="modal">
       <div v-if="showCreateModal" class="fixed inset-0 z-50 flex items-center justify-center p-4">
-        <div class="fixed inset-0 bg-black/60 backdrop-blur-sm" @click="showCreateModal = false"></div>
+        <div class="fixed inset-0 bg-black/15 dark:bg-black/35 backdrop-blur-md transition-all" @click="showCreateModal = false"></div>
         <div class="relative w-full max-w-sm card-base bg-white dark:bg-neutral-900 p-6 rounded-2xl shadow-2xl border border-neutral-200 dark:border-neutral-800 z-10 text-xs">
           <h3 class="font-bold text-sm text-neutral-900 dark:text-white mb-4 flex items-center gap-2">
             <component :is="createType === 'dir' ? FolderPlus : FilePlus" class="w-4 h-4 text-indigo-500" />
@@ -1206,7 +1206,7 @@ onUnmounted(() => {
 
     <Transition name="modal">
       <div v-if="showRenameModal" class="fixed inset-0 z-50 flex items-center justify-center p-4">
-        <div class="fixed inset-0 bg-black/60 backdrop-blur-sm" @click="showRenameModal = false"></div>
+        <div class="fixed inset-0 bg-black/15 dark:bg-black/35 backdrop-blur-md transition-all" @click="showRenameModal = false"></div>
         <div class="relative w-full max-w-sm card-base bg-white dark:bg-neutral-900 p-6 rounded-2xl shadow-2xl border border-neutral-200 dark:border-neutral-800 z-10 text-xs">
           <h3 class="font-bold text-sm text-neutral-900 dark:text-white mb-4">重命名</h3>
           <form @submit.prevent="handleRenameSubmit" class="space-y-4">
@@ -1231,7 +1231,7 @@ onUnmounted(() => {
 
     <Transition name="modal">
       <div v-if="showDeleteModal" class="fixed inset-0 z-50 flex items-center justify-center p-4">
-        <div class="fixed inset-0 bg-black/60 backdrop-blur-sm" @click="showDeleteModal = false"></div>
+        <div class="fixed inset-0 bg-black/15 dark:bg-black/35 backdrop-blur-md transition-all" @click="showDeleteModal = false"></div>
         <div class="relative w-full max-w-sm card-base bg-white dark:bg-neutral-900 p-6 rounded-2xl shadow-2xl border border-neutral-200 dark:border-neutral-800 z-10 text-xs space-y-4">
           <h3 class="font-bold text-sm text-rose-600 dark:text-rose-400 flex items-center gap-2">
             <Trash2 class="w-4 h-4" />
@@ -1253,7 +1253,7 @@ onUnmounted(() => {
 
     <Transition name="modal">
       <div v-if="showPropsModal" class="fixed inset-0 z-50 flex items-center justify-center p-4">
-        <div class="fixed inset-0 bg-black/60 backdrop-blur-sm" @click="showPropsModal = false"></div>
+        <div class="fixed inset-0 bg-black/15 dark:bg-black/35 backdrop-blur-md transition-all" @click="showPropsModal = false"></div>
         <div class="relative w-full max-w-md card-base bg-white dark:bg-neutral-900 p-6 rounded-2xl shadow-2xl border border-neutral-200 dark:border-neutral-800 z-10 text-xs space-y-4 font-sans">
           
           <div class="flex items-center justify-between pb-3 border-b border-neutral-100 dark:border-neutral-800">
@@ -1334,7 +1334,7 @@ onUnmounted(() => {
 
     <Transition name="modal">
       <div v-if="showLargeFileModal" class="fixed inset-0 z-50 flex items-center justify-center p-4">
-        <div class="fixed inset-0 bg-black/60 backdrop-blur-sm" @click="showLargeFileModal = false"></div>
+        <div class="fixed inset-0 bg-black/15 dark:bg-black/35 backdrop-blur-md transition-all" @click="showLargeFileModal = false"></div>
         <div class="relative w-full max-w-sm card-base bg-white dark:bg-neutral-900 p-6 rounded-2xl shadow-2xl border border-neutral-200 dark:border-neutral-800 z-10 text-xs space-y-4">
           <h3 class="font-bold text-sm text-amber-600 dark:text-amber-400 flex items-center gap-2">
             <AlertCircle class="w-4 h-4" />
@@ -1364,7 +1364,7 @@ onUnmounted(() => {
     <!-- Image Viewer Modal with Transition -->
     <Transition name="modal">
       <div v-if="showImageModal" class="fixed inset-0 z-50 flex items-center justify-center p-4">
-        <div class="fixed inset-0 bg-black/80 backdrop-blur-md" @click="showImageModal = false"></div>
+        <div class="fixed inset-0 bg-black/20 dark:bg-black/40 backdrop-blur-md transition-all" @click="showImageModal = false"></div>
         <div class="relative w-full max-w-4xl max-h-[90vh] flex flex-col bg-white dark:bg-neutral-900 rounded-2xl shadow-2xl border border-neutral-200 dark:border-neutral-800 z-10 overflow-hidden font-sans">
           
           <div class="px-5 py-3 border-b border-neutral-200/80 dark:border-neutral-800/80 flex items-center justify-between bg-neutral-50/70 dark:bg-neutral-950/70 backdrop-blur-sm flex-shrink-0">
@@ -1452,7 +1452,7 @@ onUnmounted(() => {
     <!-- Archive Viewer Modal with Transition -->
     <Transition name="modal">
       <div v-if="showArchiveModal" class="fixed inset-0 z-50 flex items-center justify-center p-4">
-        <div class="fixed inset-0 bg-black/70 backdrop-blur-sm" @click="showArchiveModal = false"></div>
+        <div class="fixed inset-0 bg-black/15 dark:bg-black/35 backdrop-blur-md transition-all" @click="showArchiveModal = false"></div>
         <div class="relative w-full max-w-3xl max-h-[85vh] flex flex-col bg-white dark:bg-neutral-900 rounded-2xl shadow-2xl border border-neutral-200 dark:border-neutral-800 z-10 overflow-hidden font-sans">
           
           <div class="px-5 py-3.5 border-b border-neutral-200/80 dark:border-neutral-800/80 flex items-center justify-between bg-neutral-50/70 dark:bg-neutral-950/70 backdrop-blur-sm flex-shrink-0">

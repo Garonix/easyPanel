@@ -105,6 +105,7 @@ function toggleProcSort(key, defaultOrder = 'desc') {
 }
 
 // Filtered & Grouped & Sorted Ports
+// Filtered & Grouped & Sorted Ports
 const processedPorts = computed(() => {
   let list = [...ports.value]
   const q = searchQuery.value.trim().toLowerCase()
@@ -132,13 +133,14 @@ const processedPorts = computed(() => {
     const result = []
     for (const [name, items] of groupMap.entries()) {
       if (items.length === 1) {
-        result.push({ isGroup: false, ...items[0] })
+        result.push({ isGroup: false, count: 1, ...items[0] })
       } else {
         const totalMem = items.reduce((sum, item) => sum + (item.memoryMb || 0), 0)
         const totalCpu = items.reduce((sum, item) => sum + (item.cpuPercent || 0), 0)
         const pids = [...new Set(items.map(i => i.pid).filter(pid => pid > 0))]
         const allPorts = [...new Set(items.map(i => i.port))]
         const protocols = [...new Set(items.map(i => i.protocol))]
+        const sortedItems = [...items].sort((a, b) => (b.memoryMb || 0) - (a.memoryMb || 0))
         
         result.push({
           isGroup: true,
@@ -150,58 +152,74 @@ const processedPorts = computed(() => {
           ports: allPorts,
           protocols: protocols,
           localIp: items[0].localIp,
-          items: items
+          items: sortedItems
         })
       }
     }
 
-    if (portSortKey.value && portSortOrder.value) {
-      const key = portSortKey.value
-      const isAsc = portSortOrder.value === 'asc'
-
-      result.sort((a, b) => {
-        let valA, valB
-        if (key === 'port') {
-          valA = a.isGroup ? a.ports[0] : a.port
-          valB = b.isGroup ? b.ports[0] : b.port
-        } else if (key === 'memoryMb') {
-          valA = a.isGroup ? a.totalMemoryMb : (a.memoryMb || 0)
-          valB = b.isGroup ? b.totalMemoryMb : (b.memoryMb || 0)
-        } else if (key === 'pid') {
-          valA = a.isGroup ? (a.pids[0] || 0) : (a.pid || 0)
-          valB = b.isGroup ? (b.pids[0] || 0) : (b.pid || 0)
-        } else {
-          valA = a[key] ?? ''
-          valB = b[key] ?? ''
-        }
-
-        if (typeof valA === 'string') {
-          return isAsc ? valA.localeCompare(valB) : valB.localeCompare(valA)
-        }
-        return isAsc ? valA - valB : valB - valA
-      })
-    }
-
-    return result
-  }
-
-  // Non-grouped
-  if (portSortKey.value && portSortOrder.value) {
-    const key = portSortKey.value
+    const key = portSortKey.value || 'memoryMb'
     const isAsc = portSortOrder.value === 'asc'
 
-    list.sort((a, b) => {
-      let valA = a[key] ?? ''
-      let valB = b[key] ?? ''
+    result.sort((a, b) => {
+      // 1. 主排序：同名多端口/服务组优先排在前面
+      const isGroupA = a.isGroup ? 1 : 0
+      const isGroupB = b.isGroup ? 1 : 0
+      if (isGroupA !== isGroupB) {
+        return isGroupB - isGroupA
+      }
+
+      // 2. 次排序：资源占用率或选定字段
+      let valA, valB
+      if (key === 'port') {
+        valA = a.isGroup ? a.ports[0] : a.port
+        valB = b.isGroup ? b.ports[0] : b.port
+      } else if (key === 'memoryMb') {
+        valA = a.isGroup ? a.totalMemoryMb : (a.memoryMb || 0)
+        valB = b.isGroup ? b.totalMemoryMb : (b.memoryMb || 0)
+      } else if (key === 'pid') {
+        valA = a.isGroup ? (a.pids[0] || 0) : (a.pid || 0)
+        valB = b.isGroup ? (b.pids[0] || 0) : (b.pid || 0)
+      } else {
+        valA = a[key] ?? ''
+        valB = b[key] ?? ''
+      }
 
       if (typeof valA === 'string') {
         return isAsc ? valA.localeCompare(valB) : valB.localeCompare(valA)
       }
       return isAsc ? valA - valB : valB - valA
     })
+
+    return result
   }
 
-  return list.map(item => ({ isGroup: false, ...item }))
+  // Non-grouped
+  const nameFreq = new Map()
+  for (const p of list) {
+    const name = p.processName || 'unknown'
+    nameFreq.set(name, (nameFreq.get(name) || 0) + 1)
+  }
+
+  const key = portSortKey.value || 'memoryMb'
+  const isAsc = portSortOrder.value === 'asc'
+
+  list.sort((a, b) => {
+    // 多端口同名服务优先
+    const hasMultiA = (nameFreq.get(a.processName || 'unknown') || 0) > 1 ? 1 : 0
+    const hasMultiB = (nameFreq.get(b.processName || 'unknown') || 0) > 1 ? 1 : 0
+    if (hasMultiA !== hasMultiB) {
+      return hasMultiB - hasMultiA
+    }
+
+    let valA = a[key] ?? ''
+    let valB = b[key] ?? ''
+    if (typeof valA === 'string') {
+      return isAsc ? valA.localeCompare(valB) : valB.localeCompare(valA)
+    }
+    return isAsc ? valA - valB : valB - valA
+  })
+
+  return list.map(item => ({ isGroup: false, count: 1, ...item }))
 })
 
 // Filtered & Grouped & Sorted Processes
@@ -232,12 +250,13 @@ const processedProcesses = computed(() => {
     const result = []
     for (const [name, items] of groupMap.entries()) {
       if (items.length === 1) {
-        result.push({ isGroup: false, ...items[0] })
+        result.push({ isGroup: false, count: 1, ...items[0] })
       } else {
         const totalMem = items.reduce((sum, item) => sum + (item.memoryMb || 0), 0)
         const totalCpu = items.reduce((sum, item) => sum + (item.cpuPercent || 0), 0)
         const pids = items.map(i => i.pid)
         const allPorts = [...new Set(items.flatMap(i => i.ports || []))]
+        const sortedItems = [...items].sort((a, b) => (b.memoryMb || 0) - (a.memoryMb || 0))
         
         result.push({
           isGroup: true,
@@ -248,57 +267,80 @@ const processedProcesses = computed(() => {
           pids: pids,
           username: items[0].username,
           ports: allPorts,
-          items: items
+          items: sortedItems
         })
       }
     }
 
-    if (procSortKey.value && procSortOrder.value) {
-      const key = procSortKey.value
-      const isAsc = procSortOrder.value === 'asc'
-
-      result.sort((a, b) => {
-        let valA, valB
-        if (key === 'memoryMb') {
-          valA = a.isGroup ? a.totalMemoryMb : (a.memoryMb || 0)
-          valB = b.isGroup ? b.totalMemoryMb : (b.memoryMb || 0)
-        } else if (key === 'cpuPercent') {
-          valA = a.isGroup ? a.totalCpuPercent : (a.cpuPercent || 0)
-          valB = b.isGroup ? b.totalCpuPercent : (b.cpuPercent || 0)
-        } else if (key === 'pid') {
-          valA = a.isGroup ? a.pids[0] : a.pid
-          valB = b.isGroup ? b.pids[0] : b.pid
-        } else {
-          valA = a[key] ?? ''
-          valB = b[key] ?? ''
-        }
-
-        if (typeof valA === 'string') {
-          return isAsc ? valA.localeCompare(valB) : valB.localeCompare(valA)
-        }
-        return isAsc ? valA - valB : valB - valA
-      })
-    }
-
-    return result
-  }
-
-  // Non-grouped
-  if (procSortKey.value && procSortOrder.value) {
-    const key = procSortKey.value
+    const key = procSortKey.value || 'memoryMb'
     const isAsc = procSortOrder.value === 'asc'
 
-    list.sort((a, b) => {
-      let valA = a[key] ?? ''
-      let valB = b[key] ?? ''
+    result.sort((a, b) => {
+      // 1. 【主排序】：同名多实例组 (isGroup: true / count > 1) 绝对优先排在单进程前面
+      const isGroupA = a.isGroup ? 1 : 0
+      const isGroupB = b.isGroup ? 1 : 0
+      if (isGroupA !== isGroupB) {
+        return isGroupB - isGroupA // 多实例同名进程组置顶
+      }
+
+      // 2. 【次排序】：资源占用率（内存/CPU）或用户选定的排序列
+      let valA, valB
+      if (key === 'memoryMb') {
+        valA = a.isGroup ? a.totalMemoryMb : (a.memoryMb || 0)
+        valB = b.isGroup ? b.totalMemoryMb : (b.memoryMb || 0)
+      } else if (key === 'cpuPercent') {
+        valA = a.isGroup ? a.totalCpuPercent : (a.cpuPercent || 0)
+        valB = b.isGroup ? b.totalCpuPercent : (b.cpuPercent || 0)
+      } else if (key === 'pid') {
+        valA = a.isGroup ? a.pids[0] : a.pid
+        valB = b.isGroup ? b.pids[0] : b.pid
+      } else if (key === 'name') {
+        valA = a.name || ''
+        valB = b.name || ''
+      } else if (key === 'username') {
+        valA = a.username || ''
+        valB = b.username || ''
+      } else {
+        valA = a[key] ?? ''
+        valB = b[key] ?? ''
+      }
+
       if (typeof valA === 'string') {
         return isAsc ? valA.localeCompare(valB) : valB.localeCompare(valA)
       }
       return isAsc ? valA - valB : valB - valA
     })
+
+    return result
   }
 
-  return list.map(item => ({ isGroup: false, ...item }))
+  // Non-grouped
+  const nameFreq = new Map()
+  for (const p of list) {
+    const name = p.name || 'unknown'
+    nameFreq.set(name, (nameFreq.get(name) || 0) + 1)
+  }
+
+  const key = procSortKey.value || 'memoryMb'
+  const isAsc = procSortOrder.value === 'asc'
+
+  list.sort((a, b) => {
+    // 同名进程（实例数量 > 1）优先排在前面
+    const hasMultiA = (nameFreq.get(a.name || 'unknown') || 0) > 1 ? 1 : 0
+    const hasMultiB = (nameFreq.get(b.name || 'unknown') || 0) > 1 ? 1 : 0
+    if (hasMultiA !== hasMultiB) {
+      return hasMultiB - hasMultiA
+    }
+
+    let valA = a[key] ?? ''
+    let valB = b[key] ?? ''
+    if (typeof valA === 'string') {
+      return isAsc ? valA.localeCompare(valB) : valB.localeCompare(valA)
+    }
+    return isAsc ? valA - valB : valB - valA
+  })
+
+  return list.map(item => ({ isGroup: false, count: 1, ...item }))
 })
 
 function togglePortGroupExpand(groupName) {
@@ -336,7 +378,7 @@ async function loadPorts() {
 async function loadProcesses() {
   processLoading.value = true
   try {
-    const res = await fetchProcesses('mem', 150)
+    const res = await fetchProcesses('mem', 300)
     processes.value = res.processes || []
   } catch (err) {
     emit('notify', { message: '获取进程列表失败: ' + err.message, type: 'error' })
