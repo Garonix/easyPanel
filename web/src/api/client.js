@@ -291,3 +291,143 @@ export async function inspectArchive(path) {
   if (!res.ok) throw new Error(data.error || 'Failed to inspect archive')
   return data
 }
+
+// Docker Extended APIs
+export async function fetchDockerImages() {
+  const res = await fetch(`${API_BASE}/docker/images`)
+  if (!res.ok) throw new Error('Failed to fetch Docker images')
+  return res.json()
+}
+
+export async function deleteDockerImage(id, force = false) {
+  const res = await fetch(`${API_BASE}/docker/image?id=${encodeURIComponent(id)}&force=${force}`, {
+    method: 'DELETE'
+  })
+  const data = await res.json()
+  if (!res.ok) throw new Error(data.error || 'Failed to delete Docker image')
+  return data
+}
+
+export async function pullDockerImage(image) {
+  const res = await fetch(`${API_BASE}/docker/image/pull`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ image })
+  })
+  const data = await res.json()
+  if (!res.ok) throw new Error(data.error || 'Failed to pull Docker image')
+  return data
+}
+
+export async function pruneDockerImages(all = false) {
+  const res = await fetch(`${API_BASE}/docker/images/prune?all=${all}`, {
+    method: 'POST'
+  })
+  const data = await res.json()
+  if (!res.ok) throw new Error(data.error || 'Failed to prune Docker images')
+  return data
+}
+
+export async function fetchDockerVolumes() {
+  const res = await fetch(`${API_BASE}/docker/volumes`)
+  if (!res.ok) throw new Error('Failed to fetch Docker volumes')
+  return res.json()
+}
+
+export async function deleteDockerVolume(name, force = false) {
+  const res = await fetch(`${API_BASE}/docker/volume?name=${encodeURIComponent(name)}&force=${force}`, {
+    method: 'DELETE'
+  })
+  const data = await res.json()
+  if (!res.ok) throw new Error(data.error || 'Failed to delete Docker volume')
+  return data
+}
+
+export async function pruneDockerVolumes() {
+  const res = await fetch(`${API_BASE}/docker/volumes/prune`, {
+    method: 'POST'
+  })
+  const data = await res.json()
+  if (!res.ok) throw new Error(data.error || 'Failed to prune Docker volumes')
+  return data
+}
+
+export async function fetchDockerNetworks() {
+  const res = await fetch(`${API_BASE}/docker/networks`)
+  if (!res.ok) throw new Error('Failed to fetch Docker networks')
+  return res.json()
+}
+
+export async function deleteDockerNetwork(id) {
+  const res = await fetch(`${API_BASE}/docker/network?id=${encodeURIComponent(id)}`, {
+    method: 'DELETE'
+  })
+  const data = await res.json()
+  if (!res.ok) throw new Error(data.error || 'Failed to delete Docker network')
+  return data
+}
+
+export async function pruneDockerNetworks() {
+  const res = await fetch(`${API_BASE}/docker/networks/prune`, {
+    method: 'POST'
+  })
+  const data = await res.json()
+  if (!res.ok) throw new Error(data.error || 'Failed to prune Docker networks')
+  return data
+}
+
+export async function fetchDockerDiskUsage() {
+  const res = await fetch(`${API_BASE}/docker/disk-usage`)
+  if (!res.ok) throw new Error('Failed to fetch Docker disk usage')
+  return res.json()
+}
+
+export async function pruneDockerSystem(allImages = false, volumes = false) {
+  const res = await fetch(`${API_BASE}/docker/system/prune?all=${allImages}&volumes=${volumes}`, {
+    method: 'POST'
+  })
+  const data = await res.json()
+  if (!res.ok) throw new Error(data.error || 'Failed to prune Docker system')
+  return data
+}
+
+// DevEnv & Package Hub API
+export async function fetchDevEnvRuntimes() {
+  const res = await fetch(`${API_BASE}/devenv/runtimes`)
+  if (!res.ok) throw new Error('Failed to fetch fast runtimes')
+  return res.json()
+}
+
+export async function fetchDevEnvEcosystem(id) {
+  const res = await fetch(`${API_BASE}/devenv/ecosystem?id=${encodeURIComponent(id)}`)
+  if (!res.ok) throw new Error(`Failed to fetch ecosystem detail for ${id}`)
+  return res.json()
+}
+
+export async function fetchDevEnvOverview() {
+  const res = await fetch(`${API_BASE}/devenv/overview`)
+  if (!res.ok) throw new Error('Failed to fetch dev environment overview')
+  return res.json()
+}
+
+export async function cleanDevEnvCaches(targets) {
+  const res = await fetch(`${API_BASE}/devenv/clean`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ targets })
+  })
+  const data = await res.json()
+  if (!res.ok) throw new Error(data.error || 'Failed to clean caches')
+  return data
+}
+
+export async function removeDevEnvVersion(category, version) {
+  const res = await fetch(`${API_BASE}/devenv/version/remove`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ category, version })
+  })
+  const data = await res.json()
+  if (!res.ok) throw new Error(data.error || 'Failed to remove version')
+  return data
+}

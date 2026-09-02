@@ -12,6 +12,7 @@ import (
 
 	"easypanel/internal/collector"
 	"easypanel/internal/config"
+	"easypanel/internal/devenv"
 	"easypanel/internal/docker"
 	"easypanel/internal/filemanager"
 	"easypanel/internal/terminal"
@@ -47,6 +48,18 @@ func SetupRouter(r *gin.Engine) {
 		api.GET("/docker/container/exec/ws", terminal.HandleContainerExec)
 		api.GET("/docker/scan-paths", handleGetDockerScanPaths)
 		api.POST("/docker/scan-paths", handleSetDockerScanPaths)
+		api.GET("/docker/images", handleDockerImages)
+		api.DELETE("/docker/image", handleDockerImageDelete)
+		api.POST("/docker/image/pull", handleDockerImagePull)
+		api.POST("/docker/images/prune", handleDockerImagesPrune)
+		api.GET("/docker/volumes", handleDockerVolumes)
+		api.DELETE("/docker/volume", handleDockerVolumeDelete)
+		api.POST("/docker/volumes/prune", handleDockerVolumesPrune)
+		api.GET("/docker/networks", handleDockerNetworks)
+		api.DELETE("/docker/network", handleDockerNetworkDelete)
+		api.POST("/docker/networks/prune", handleDockerNetworksPrune)
+		api.GET("/docker/disk-usage", handleDockerDiskUsage)
+		api.POST("/docker/system/prune", handleDockerSystemPrune)
 
 		// File Manager
 		api.GET("/files/list", handleListFiles)
@@ -61,9 +74,83 @@ func SetupRouter(r *gin.Engine) {
 		api.POST("/files/chown", handleChownFile)
 		api.POST("/files/upload", handleUploadFile)
 
+		// DevEnv & Package Hub
+		api.GET("/devenv/runtimes", handleDevEnvRuntimes)
+		api.GET("/devenv/ecosystem", handleDevEnvEcosystem)
+		api.GET("/devenv/overview", handleDevEnvOverview)
+		api.POST("/devenv/clean", handleDevEnvClean)
+		api.POST("/devenv/version/remove", handleDevEnvRemoveVersion)
+
 		// Terminal
 		api.GET("/terminal/ws", terminal.HandleHostTerminal)
 	}
+}
+
+func handleDevEnvRuntimes(c *gin.Context) {
+	runtimes := devenv.DefaultManager.GetFastRuntimes()
+	c.JSON(http.StatusOK, gin.H{"runtimes": runtimes, "total": len(runtimes)})
+}
+
+func handleDevEnvEcosystem(c *gin.Context) {
+	id := c.Query("id")
+	if id == "" {
+		id = "nodejs"
+	}
+	detail, err := devenv.DefaultManager.GetEcosystemDetail(id)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, detail)
+}
+
+func handleDevEnvOverview(c *gin.Context) {
+	overview, err := devenv.DefaultManager.GetOverview()
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, overview)
+}
+
+func handleDevEnvClean(c *gin.Context) {
+	var req struct {
+		Targets []string `json:"targets"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil || len(req.Targets) == 0 {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "请提供待清理的缓存目标 IDs"})
+		return
+	}
+
+	results, logs, err := devenv.DefaultManager.CleanCaches(req.Targets)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"message": fmt.Sprintf("已成功清理 %d 项包体与构建缓存", len(req.Targets)),
+		"results": results,
+		"logs":    logs,
+	})
+}
+
+func handleDevEnvRemoveVersion(c *gin.Context) {
+	var req struct {
+		Category string `json:"category"`
+		Version  string `json:"version"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil || req.Category == "" || req.Version == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "请提供生态分类与版本名"})
+		return
+	}
+
+	if err := devenv.DefaultManager.RemoveVersion(req.Category, req.Version); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{"message": fmt.Sprintf("已成功卸载版本 %s", req.Version)})
 }
 
 func handleSystemOverview(c *gin.Context) {
@@ -265,8 +352,9 @@ func handleStackAction(c *gin.Context) {
 	}
 
 	var targetStack *docker.ComposeStack
+	normReqName := strings.ToLower(strings.TrimSpace(req.Name))
 	for i := range overview.Stacks {
-		if overview.Stacks[i].Name == req.Name {
+		if overview.Stacks[i].Name == req.Name || strings.ToLower(overview.Stacks[i].Name) == normReqName {
 			targetStack = &overview.Stacks[i]
 			break
 		}
@@ -429,6 +517,147 @@ func handleSetDockerScanPaths(c *gin.Context) {
 	}
 
 	c.JSON(http.StatusOK, gin.H{"message": "扫描路径已保存", "paths": docker.GetScanPaths()})
+}
+
+func handleDockerImages(c *gin.Context) {
+	images, err := docker.DefaultManager.GetImages()
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"images": images, "total": len(images)})
+}
+
+func handleDockerImageDelete(c *gin.Context) {
+	id := c.Query("id")
+	if id == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Missing image id"})
+		return
+	}
+	force := c.DefaultQuery("force", "false") == "true"
+	if err := docker.DefaultManager.RemoveImage(id, force); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"message": "镜像删除成功", "id": id})
+}
+
+type PullImageRequest struct {
+	Image string `json:"image" binding:"required"`
+}
+
+func handleDockerImagePull(c *gin.Context) {
+	var req PullImageRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "请提供镜像名称"})
+		return
+	}
+	reader, err := docker.DefaultManager.PullImage(req.Image)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+	defer reader.Close()
+
+	buf := new(strings.Builder)
+	scanner := bufio.NewScanner(reader)
+	for scanner.Scan() {
+		buf.WriteString(scanner.Text() + "\n")
+	}
+	c.JSON(http.StatusOK, gin.H{"message": fmt.Sprintf("镜像 %s 拉取成功", req.Image), "image": req.Image, "output": buf.String()})
+}
+
+func handleDockerImagesPrune(c *gin.Context) {
+	all := c.DefaultQuery("all", "false") == "true"
+	count, reclaimed, err := docker.DefaultManager.PruneImages(all)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"message": fmt.Sprintf("已清理 %d 个未使用的镜像", count), "deletedCount": count, "spaceReclaimed": reclaimed})
+}
+
+func handleDockerVolumes(c *gin.Context) {
+	volumes, err := docker.DefaultManager.GetVolumes()
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"volumes": volumes, "total": len(volumes)})
+}
+
+func handleDockerVolumeDelete(c *gin.Context) {
+	name := c.Query("name")
+	if name == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Missing volume name"})
+		return
+	}
+	force := c.DefaultQuery("force", "false") == "true"
+	if err := docker.DefaultManager.RemoveVolume(name, force); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"message": "数据卷删除成功", "name": name})
+}
+
+func handleDockerVolumesPrune(c *gin.Context) {
+	count, reclaimed, err := docker.DefaultManager.PruneVolumes()
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"message": fmt.Sprintf("已清理 %d 个悬空卷", count), "deletedCount": count, "spaceReclaimed": reclaimed})
+}
+
+func handleDockerNetworks(c *gin.Context) {
+	networks, err := docker.DefaultManager.GetNetworks()
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"networks": networks, "total": len(networks)})
+}
+
+func handleDockerNetworkDelete(c *gin.Context) {
+	id := c.Query("id")
+	if id == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Missing network id"})
+		return
+	}
+	if err := docker.DefaultManager.RemoveNetwork(id); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"message": "网络删除成功", "id": id})
+}
+
+func handleDockerNetworksPrune(c *gin.Context) {
+	count, err := docker.DefaultManager.PruneNetworks()
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"message": fmt.Sprintf("已清理 %d 个未使用的网络", count), "deletedCount": count})
+}
+
+func handleDockerDiskUsage(c *gin.Context) {
+	du, err := docker.DefaultManager.GetDiskUsage()
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, du)
+}
+
+func handleDockerSystemPrune(c *gin.Context) {
+	allImages := c.DefaultQuery("all", "false") == "true"
+	pruneVols := c.DefaultQuery("volumes", "false") == "true"
+	result, err := docker.DefaultManager.SystemPrune(allImages, pruneVols)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"message": "Docker 系统瘦身完成", "result": result})
 }
 
 func handleGetSettings(c *gin.Context) {

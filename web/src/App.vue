@@ -5,6 +5,7 @@ import Navbar from './components/Navbar.vue'
 import Dashboard from './components/Dashboard.vue'
 import ProcessNetworkView from './components/ProcessNetworkView.vue'
 import DockerView from './components/DockerView.vue'
+import DevEnvView from './components/DevEnvView.vue'
 import FileManagerView from './components/FileManagerView.vue'
 import MatrixView from './components/MatrixView.vue'
 import TerminalSidebar from './components/TerminalSidebar.vue'
@@ -21,6 +22,7 @@ const currentTabComponent = computed(() => {
     case 'dashboard': return Dashboard
     case 'process-network': return ProcessNetworkView
     case 'docker': return DockerView
+    case 'devenv': return DevEnvView
     case 'files': return FileManagerView
     case 'matrix': return MatrixView
     default: return Dashboard

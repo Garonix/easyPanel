@@ -15,7 +15,8 @@ import {
   ExternalLink,
   Plus,
   Settings,
-  Folder
+  Folder,
+  Package
 } from 'lucide-vue-next'
 import SettingsModal from './SettingsModal.vue'
 
@@ -45,6 +46,7 @@ const tabs = [
   { id: 'dashboard', label: '硬件概览', icon: Activity },
   { id: 'process-network', label: '进程与端口', icon: ListTree },
   { id: 'docker', label: 'Docker 栈', icon: Boxes },
+  { id: 'devenv', label: '环境与包体', icon: Package },
   { id: 'files', label: '文件管理', icon: Folder },
   { id: 'matrix', label: '服务器矩阵', icon: LayoutGrid },
 ]
