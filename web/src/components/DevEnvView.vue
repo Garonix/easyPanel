@@ -368,13 +368,13 @@ onMounted(() => {
               <div 
                 v-for="ver in currentEnv.versions" 
                 :key="ver.version"
-                class="p-2 rounded-lg bg-neutral-50 dark:bg-neutral-950/60 border border-neutral-200/60 dark:border-neutral-800/80 text-xs font-mono flex items-center justify-between"
+                class="flex items-center justify-between p-2.5 rounded-xl bg-neutral-50/80 dark:bg-neutral-950/60 border border-neutral-200/80 dark:border-neutral-800/80 text-xs font-mono"
               >
                 <div class="flex items-center gap-1.5 truncate">
                   <span class="font-bold text-neutral-800 dark:text-neutral-200 truncate">{{ ver.version }}</span>
                   <span 
                     v-if="ver.isCurrent" 
-                    class="px-1 py-0.2 rounded text-[9px] bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 font-sans font-medium"
+                    class="px-1.5 py-0.2 rounded text-[9px] bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 font-sans font-medium"
                   >
                     默认
                   </span>
@@ -385,7 +385,7 @@ onMounted(() => {
                   <button
                     v-if="!ver.isCurrent"
                     @click="promptRemoveVersion(currentEnv, ver)"
-                    class="p-1 hover:bg-rose-50 dark:hover:bg-rose-950/50 rounded text-neutral-400 hover:text-rose-600 dark:hover:text-rose-400 transition-colors"
+                    class="p-1 hover:bg-rose-50 dark:hover:bg-rose-950/50 rounded text-neutral-400 hover:text-rose-600 dark:hover:text-rose-400 transition-colors cursor-pointer"
                     title="卸载"
                   >
                     <Trash2 class="w-3 h-3" />
@@ -418,7 +418,7 @@ onMounted(() => {
               <span 
                 v-for="(ver, tool) in currentEnv.tools" 
                 :key="tool"
-                class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-neutral-100 dark:bg-neutral-800/70 text-neutral-700 dark:text-neutral-300 font-mono text-[11px] border border-neutral-200/60 dark:border-neutral-700/50"
+                class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg bg-neutral-100 dark:bg-neutral-800/70 text-neutral-700 dark:text-neutral-300 font-mono text-[11px] border border-neutral-200/80 dark:border-neutral-700/80"
               >
                 <strong class="font-semibold text-neutral-900 dark:text-white">{{ tool }}</strong>
                 <span class="text-neutral-400 text-[10px]">{{ ver }}</span>
@@ -428,14 +428,14 @@ onMounted(() => {
 
           <!-- Summary stats -->
           <div class="grid grid-cols-2 gap-3 pt-2 border-t border-neutral-100 dark:border-neutral-800/80">
-            <div class="p-2.5 rounded-xl bg-neutral-50 dark:bg-neutral-950/60 border border-neutral-200/60 dark:border-neutral-800/60">
+            <div class="p-3 rounded-xl bg-neutral-50/80 dark:bg-neutral-950/60 border border-neutral-200/80 dark:border-neutral-800/80">
               <div class="text-[11px] text-neutral-400">缓存目录</div>
               <div class="text-sm font-bold font-mono text-neutral-900 dark:text-white mt-0.5">
                 {{ currentEnvCaches.length }} <span class="text-xs font-normal text-neutral-400 font-sans">个</span>
               </div>
             </div>
 
-            <div class="p-2.5 rounded-xl bg-neutral-50 dark:bg-neutral-950/60 border border-neutral-200/60 dark:border-neutral-800/60">
+            <div class="p-3 rounded-xl bg-neutral-50/80 dark:bg-neutral-950/60 border border-neutral-200/80 dark:border-neutral-800/80">
               <div class="text-[11px] text-neutral-400">全局工具</div>
               <div class="text-sm font-bold font-mono text-neutral-900 dark:text-white mt-0.5">
                 {{ currentEnv.globalPkgs?.length || 0 }} <span class="text-xs font-normal text-neutral-400 font-sans">个</span>
@@ -474,10 +474,9 @@ onMounted(() => {
                 :key="cache.id"
                 class="hover:bg-neutral-50/80 dark:hover:bg-neutral-800/30 transition-colors group"
               >
-                <!-- Name -->
-                <td class="py-3 px-4 font-sans">
-                  <div class="font-bold text-neutral-900 dark:text-white">{{ cache.name }}</div>
-                  <div class="text-[11px] text-neutral-400 mt-0.5">{{ cache.description }}</div>
+                <!-- Name (No redundant description text) -->
+                <td class="py-3 px-4 font-sans font-bold text-neutral-900 dark:text-white">
+                  {{ cache.name }}
                 </td>
 
                 <!-- Path -->

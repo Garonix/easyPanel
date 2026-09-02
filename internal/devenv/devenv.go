@@ -389,7 +389,6 @@ func (m *DevEnvManager) scanNodejs() (RuntimeEnv, []CacheItem) {
 			Exists:      true,
 			Size:        sz,
 			SizeMB:      float64(sz) / (1024 * 1024),
-			Description: "npm 安装依赖时下载的 tarball 压缩包及 _cacache 索引文件",
 			CleanCmd:    "npm cache clean --force",
 			Reclaimable: true,
 		})
