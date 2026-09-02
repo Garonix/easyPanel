@@ -27,13 +27,19 @@ import {
   Database,
   Radio,
   X,
-  Terminal as TerminalIcon
+  Terminal as TerminalIcon,
+  HardDrive
 } from 'lucide-vue-next'
 import { fetchDockerOverview, containerAction, stackAction, fetchScanPaths, saveScanPaths } from '../api/client'
 import PortFinder from './PortFinder.vue'
+import DockerImagesView from './DockerImagesView.vue'
+import DockerVolumesView from './DockerVolumesView.vue'
+import DockerNetworksView from './DockerNetworksView.vue'
+import DockerPruneView from './DockerPruneView.vue'
 
 const emit = defineEmits(['notify', 'viewLogs', 'viewExec'])
 
+const currentSubTab = ref('stacks') // 'stacks' | 'images' | 'volumes' | 'networks' | 'prune'
 const overview = ref(null)
 const loading = ref(false)
 const collapsedStacks = ref({})
@@ -327,32 +333,77 @@ onUnmounted(() => {
       </div>
     </div>
 
-    <!-- Controls & Stats Bar -->
-    <div class="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 bg-white dark:bg-neutral-900 p-4 rounded-xl border border-neutral-200 dark:border-neutral-800/80">
+    <!-- Controls & Segment Switcher Bar -->
+    <div class="flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-3 bg-white dark:bg-neutral-900 p-4 rounded-xl border border-neutral-200 dark:border-neutral-800/80">
       
-      <!-- Stats summary -->
-      <div class="flex items-center gap-3">
-        <div class="flex items-center gap-2">
-          <Boxes class="w-4 h-4 text-neutral-500" />
-          <span class="text-sm font-bold text-neutral-900 dark:text-white">Docker 容器 & 栈管理</span>
-        </div>
-        <div v-if="overview?.available" class="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-neutral-100 dark:bg-neutral-950 text-xs font-mono text-neutral-600 dark:text-neutral-400 border border-neutral-200/60 dark:border-neutral-800/60">
-          <span>总计: <strong class="text-neutral-900 dark:text-white">{{ overview.totalCount }}</strong></span>
-          <span class="text-neutral-300 dark:text-neutral-700">|</span>
-          <span>运行中: <strong class="text-emerald-500">{{ overview.runningCount }}</strong></span>
-          <span class="text-neutral-300 dark:text-neutral-700">|</span>
-          <span>已停止: <strong class="text-neutral-400">{{ overview.stoppedCount }}</strong></span>
-          <span class="text-neutral-300 dark:text-neutral-700">|</span>
-          <span>未上线: <strong class="text-rose-500/80 dark:text-rose-400/80">{{ offlineStacksCount }}</strong></span>
-        </div>
+      <!-- Sub-Tab Segment Switcher -->
+      <div class="flex items-center gap-1 bg-neutral-100 dark:bg-neutral-950 p-1 rounded-xl border border-neutral-200/60 dark:border-neutral-800/60 flex-shrink-0 flex-wrap">
+        <button
+          @click="currentSubTab = 'stacks'"
+          class="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-all duration-150 btn-interaction whitespace-nowrap"
+          :class="currentSubTab === 'stacks' 
+            ? 'bg-white dark:bg-neutral-800 text-neutral-900 dark:text-white shadow-sm font-semibold' 
+            : 'text-neutral-500 hover:text-neutral-900 dark:text-neutral-400 dark:hover:text-white'"
+        >
+          <Boxes class="w-3.5 h-3.5" />
+          <span>栈与容器</span>
+          <span v-if="overview?.totalCount" class="font-mono text-[10px] px-1.5 py-0.2 rounded bg-neutral-200 dark:bg-neutral-700 text-neutral-700 dark:text-neutral-300">
+            {{ overview.totalCount }}
+          </span>
+        </button>
+
+        <button
+          @click="currentSubTab = 'images'"
+          class="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-all duration-150 btn-interaction whitespace-nowrap"
+          :class="currentSubTab === 'images' 
+            ? 'bg-white dark:bg-neutral-800 text-neutral-900 dark:text-white shadow-sm font-semibold' 
+            : 'text-neutral-500 hover:text-neutral-900 dark:text-neutral-400 dark:hover:text-white'"
+        >
+          <Layers class="w-3.5 h-3.5" />
+          <span>镜像仓库</span>
+        </button>
+
+        <button
+          @click="currentSubTab = 'volumes'"
+          class="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-all duration-150 btn-interaction whitespace-nowrap"
+          :class="currentSubTab === 'volumes' 
+            ? 'bg-white dark:bg-neutral-800 text-neutral-900 dark:text-white shadow-sm font-semibold' 
+            : 'text-neutral-500 hover:text-neutral-900 dark:text-neutral-400 dark:hover:text-white'"
+        >
+          <Database class="w-3.5 h-3.5" />
+          <span>数据卷</span>
+        </button>
+
+        <button
+          @click="currentSubTab = 'networks'"
+          class="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-all duration-150 btn-interaction whitespace-nowrap"
+          :class="currentSubTab === 'networks' 
+            ? 'bg-white dark:bg-neutral-800 text-neutral-900 dark:text-white shadow-sm font-semibold' 
+            : 'text-neutral-500 hover:text-neutral-900 dark:text-neutral-400 dark:hover:text-white'"
+        >
+          <Radio class="w-3.5 h-3.5" />
+          <span>网络透视</span>
+        </button>
+
+        <button
+          @click="currentSubTab = 'prune'"
+          class="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-all duration-150 btn-interaction whitespace-nowrap"
+          :class="currentSubTab === 'prune' 
+            ? 'bg-white dark:bg-neutral-800 text-emerald-600 dark:text-emerald-400 shadow-sm font-semibold' 
+            : 'text-neutral-500 hover:text-neutral-900 dark:text-neutral-400 dark:hover:text-white'"
+        >
+          <Sparkles class="w-3.5 h-3.5 text-emerald-500" />
+          <span>存储瘦身</span>
+        </button>
       </div>
 
       <!-- Action Buttons -->
-      <div class="flex items-center gap-2">
+      <div class="flex items-center gap-2 flex-wrap">
         <!-- Scan Paths Settings Button -->
         <button
+          v-if="currentSubTab === 'stacks'"
           @click="openScanPathsModal"
-          class="flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium bg-neutral-100 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-300 border border-neutral-200 dark:border-neutral-700 hover:text-neutral-900 dark:hover:text-white transition-colors btn-interaction"
+          class="flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium bg-neutral-100 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-300 border border-neutral-200 dark:border-neutral-700 hover:text-neutral-900 dark:hover:text-white transition-colors btn-interaction whitespace-nowrap"
           title="配置 Docker Compose 项目自动扫描根目录"
         >
           <FolderCog class="w-3.5 h-3.5 text-blue-500" />
@@ -361,8 +412,9 @@ onUnmounted(() => {
 
         <!-- Port Finder Toggle -->
         <button
+          v-if="currentSubTab === 'stacks'"
           @click="showPortFinder = true"
-          class="flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium bg-neutral-100 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-300 border border-neutral-200 dark:border-neutral-700 hover:text-neutral-900 dark:hover:text-white transition-colors btn-interaction"
+          class="flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium bg-neutral-100 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-300 border border-neutral-200 dark:border-neutral-700 hover:text-neutral-900 dark:hover:text-white transition-colors btn-interaction whitespace-nowrap"
           title="打开可用端口探测推荐工具，查找可用的最小空闲端口"
         >
           <Sparkles class="w-3.5 h-3.5 text-amber-500" />
@@ -373,7 +425,7 @@ onUnmounted(() => {
         <button
           @click="loadDocker"
           :disabled="loading"
-          class="flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium bg-neutral-900 hover:bg-neutral-800 dark:bg-neutral-100 dark:hover:bg-neutral-200 text-white dark:text-neutral-900 transition-all btn-interaction disabled:opacity-60"
+          class="flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium bg-neutral-900 hover:bg-neutral-800 dark:bg-neutral-100 dark:hover:bg-neutral-200 text-white dark:text-neutral-900 transition-all btn-interaction disabled:opacity-60 whitespace-nowrap"
         >
           <RefreshCw class="w-3.5 h-3.5" :class="{ 'animate-spin': loading }" />
           <span>刷新</span>
@@ -388,6 +440,25 @@ onUnmounted(() => {
       @close="showPortFinder = false"
       @notify="(n) => emit('notify', n)"
     />
+
+    <!-- ============================================== -->
+    <!-- TAB 1: Compose Stacks & Containers Section     -->
+    <!-- ============================================== -->
+    <div v-if="currentSubTab === 'stacks'" class="space-y-4">
+      
+      <!-- Stats summary for Stacks -->
+      <div v-if="overview?.available" class="flex items-center justify-between p-3.5 rounded-xl bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 text-xs font-mono">
+        <div class="flex items-center gap-2">
+          <Boxes class="w-4 h-4 text-neutral-400" />
+          <span class="text-neutral-600 dark:text-neutral-400">容器总计: <strong class="text-neutral-900 dark:text-white">{{ overview.totalCount }}</strong></span>
+          <span class="text-neutral-300 dark:text-neutral-700">·</span>
+          <span>运行中: <strong class="text-emerald-500">{{ overview.runningCount }}</strong></span>
+          <span class="text-neutral-300 dark:text-neutral-700">·</span>
+          <span>已停止: <strong class="text-neutral-400">{{ overview.stoppedCount }}</strong></span>
+          <span class="text-neutral-300 dark:text-neutral-700">·</span>
+          <span>未上线项目: <strong class="text-rose-500">{{ offlineStacksCount }}</strong></span>
+        </div>
+      </div>
 
     <!-- Compose Stacks Section -->
     <div v-if="overview?.stacks && overview.stacks.length > 0" class="space-y-4">
@@ -899,29 +970,64 @@ onUnmounted(() => {
     <!-- Empty State -->
     <div 
       v-if="overview?.available && (!overview.stacks || overview.stacks.length === 0) && (!overview.standalone || overview.standalone.length === 0)"
-      class="card-base p-12 text-center text-neutral-400"
+      class="card-base p-12 text-center text-neutral-400 font-sans"
     >
       <Box class="w-10 h-10 mx-auto text-neutral-300 dark:text-neutral-700 mb-3" />
       <h3 class="text-sm font-semibold text-neutral-700 dark:text-neutral-300">未发现任何 Docker 容器</h3>
       <p class="text-xs text-neutral-500 mt-1">当前 Docker 环境中没有运行或停止的容器。</p>
     </div>
 
+    </div>
+
+    <!-- ============================================== -->
+    <!-- TAB 2: Images Management View                  -->
+    <!-- ============================================== -->
+    <DockerImagesView 
+      v-else-if="currentSubTab === 'images'" 
+      @notify="(n) => emit('notify', n)"
+    />
+
+    <!-- ============================================== -->
+    <!-- TAB 3: Volumes Management View                 -->
+    <!-- ============================================== -->
+    <DockerVolumesView 
+      v-else-if="currentSubTab === 'volumes'" 
+      @notify="(n) => emit('notify', n)"
+    />
+
+    <!-- ============================================== -->
+    <!-- TAB 4: Networks Management View                -->
+    <!-- ============================================== -->
+    <DockerNetworksView 
+      v-else-if="currentSubTab === 'networks'" 
+      @notify="(n) => emit('notify', n)"
+    />
+
+    <!-- ============================================== -->
+    <!-- TAB 5: Storage Prune Center View               -->
+    <!-- ============================================== -->
+    <DockerPruneView 
+      v-else-if="currentSubTab === 'prune'" 
+      @notify="(n) => emit('notify', n)"
+      @refreshAll="loadDocker"
+    />
+
     <!-- Custom Confirmation Modal for Clearing Stack -->
     <Teleport to="body">
       <Transition
         enter-active-class="transition duration-200 ease-out"
-        enter-from-class="opacity-0 scale-95"
-        enter-to-class="opacity-100 scale-100"
+        enter-from-class="opacity-0"
+        enter-to-class="opacity-100"
         leave-active-class="transition duration-150 ease-in"
-        leave-from-class="opacity-100 scale-100"
-        leave-to-class="opacity-0 scale-95"
+        leave-from-class="opacity-100"
+        leave-to-class="opacity-0"
       >
         <div 
           v-if="clearModal.visible"
-          class="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4"
+          class="fixed inset-0 z-50 bg-black/15 dark:bg-black/35 backdrop-blur-md flex items-center justify-center p-4 transition-all"
           @click.self="!clearModal.loading && (clearModal.visible = false)"
         >
-          <div class="bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 rounded-2xl shadow-2xl max-w-md w-full p-6 space-y-4 animate-in fade-in zoom-in-95 duration-150">
+          <div class="bg-white dark:bg-neutral-900 border border-neutral-200/80 dark:border-neutral-800 rounded-2xl shadow-2xl max-w-md w-full p-6 space-y-4 animate-in fade-in zoom-in-95 duration-200">
             
             <div class="flex items-start gap-3">
               <div class="p-2.5 rounded-xl bg-rose-500/10 text-rose-600 dark:text-rose-400 flex-shrink-0">
@@ -989,18 +1095,18 @@ onUnmounted(() => {
     <Teleport to="body">
       <Transition
         enter-active-class="transition duration-200 ease-out"
-        enter-from-class="opacity-0 scale-95"
-        enter-to-class="opacity-100 scale-100"
+        enter-from-class="opacity-0"
+        enter-to-class="opacity-100"
         leave-active-class="transition duration-150 ease-in"
-        leave-from-class="opacity-100 scale-100"
-        leave-to-class="opacity-0 scale-95"
+        leave-from-class="opacity-100"
+        leave-to-class="opacity-0"
       >
         <div 
           v-if="scanPathsModal.visible"
-          class="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4"
+          class="fixed inset-0 z-50 bg-black/15 dark:bg-black/35 backdrop-blur-md flex items-center justify-center p-4 transition-all"
           @click.self="!scanPathsModal.saving && (scanPathsModal.visible = false)"
         >
-          <div class="bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 rounded-2xl shadow-2xl max-w-lg w-full p-6 space-y-4 animate-in fade-in zoom-in-95 duration-150">
+          <div class="bg-white dark:bg-neutral-900 border border-neutral-200/80 dark:border-neutral-800 rounded-2xl shadow-2xl max-w-lg w-full p-6 space-y-4 animate-in fade-in zoom-in-95 duration-200">
             
             <div class="flex items-start justify-between gap-3">
               <div class="flex items-center gap-2.5">

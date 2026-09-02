@@ -359,6 +359,14 @@ func (m *DockerManager) GetOverview() (*DockerOverview, error) {
 	}, nil
 }
 
+func normalizeProjectName(name string) string {
+	s := strings.ToLower(strings.TrimSpace(name))
+	reg := regexp.MustCompile(`[^a-z0-9_\-]`)
+	s = reg.ReplaceAllString(s, "_")
+	s = strings.TrimLeft(s, "_-")
+	return s
+}
+
 func parseComposeProjectName(filePath string) string {
 	data, err := os.ReadFile(filePath)
 	if err != nil {
@@ -459,11 +467,11 @@ func scanDirectoryForCompose(baseDir string, maxDepth int) []ComposeStack {
 		fileName := strings.ToLower(d.Name())
 		if validComposeNames[fileName] {
 			dirPath := filepath.Dir(path)
-			projName := filepath.Base(dirPath)
+			projName := normalizeProjectName(filepath.Base(dirPath))
 
 			customName := parseComposeProjectName(path)
 			if customName != "" {
-				projName = customName
+				projName = normalizeProjectName(customName)
 			}
 
 			ports := parseComposeHostPorts(path)
@@ -523,31 +531,106 @@ func (m *DockerManager) GetLogs(id string, tail string, follow bool) (io.ReadClo
 	return m.cli.ContainerLogs(ctx, id, opts)
 }
 
+func resolveComposeArgs(workingDir, configFile, projectName string) (actualWorkingDir string, baseArgs []string, hasValidFile bool) {
+	actualWorkingDir = workingDir
+	validConfigFile := ""
+
+	// 1. 如果传入的 configFile 真实存在，直接使用
+	if configFile != "" {
+		if fi, err := os.Stat(configFile); err == nil && !fi.IsDir() {
+			validConfigFile = configFile
+			if actualWorkingDir == "" {
+				actualWorkingDir = filepath.Dir(configFile)
+			}
+		}
+	}
+
+	// 2. 如果传入的 configFile 不存在，尝试在 workingDir 中自动寻找合法的 compose 配置文件
+	if validConfigFile == "" && actualWorkingDir != "" {
+		candidates := []string{
+			"compose.yaml",
+			"compose.yml",
+			"docker-compose.yml",
+			"docker-compose.yaml",
+			"docker-compose.custom.yml",
+			"docker-compose.custom.yaml",
+		}
+		for _, name := range candidates {
+			p := filepath.Join(actualWorkingDir, name)
+			if fi, err := os.Stat(p); err == nil && !fi.IsDir() {
+				validConfigFile = p
+				break
+			}
+		}
+	}
+
+	// 3. 构建参数：仅当配置文件真实存在时才添加 -f 参数，避免传失效路径导致 docker compose 报错
+	if validConfigFile != "" {
+		baseArgs = append(baseArgs, "-f", validConfigFile)
+		hasValidFile = true
+	}
+	if projectName != "" {
+		normProj := normalizeProjectName(projectName)
+		if normProj != "" {
+			baseArgs = append(baseArgs, "-p", normProj)
+		}
+	}
+
+	return actualWorkingDir, baseArgs, hasValidFile
+}
+
+func (m *DockerManager) getContainersByProject(projectName string) ([]ContainerInfo, error) {
+	if projectName == "" || m.cli == nil {
+		return nil, nil
+	}
+	normTarget := normalizeProjectName(projectName)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	containers, err := m.cli.ContainerList(ctx, container.ListOptions{All: true})
+	if err != nil {
+		return nil, err
+	}
+	var res []ContainerInfo
+	for _, c := range containers {
+		cProj := normalizeProjectName(c.Labels["com.docker.compose.project"])
+		if cProj != "" && cProj == normTarget {
+			name := ""
+			if len(c.Names) > 0 {
+				name = strings.TrimPrefix(c.Names[0], "/")
+			}
+			res = append(res, ContainerInfo{
+				ID:          c.ID,
+				DisplayName: name,
+				State:       c.State,
+				Status:      c.Status,
+			})
+		}
+	}
+	return res, nil
+}
+
 func (m *DockerManager) UpgradeStack(workingDir, configFile, projectName string) (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
 
-	var baseArgs []string
-	if configFile != "" {
-		baseArgs = append(baseArgs, "-f", configFile)
-	}
-	if projectName != "" {
-		baseArgs = append(baseArgs, "-p", projectName)
+	workDir, baseArgs, hasValidFile := resolveComposeArgs(workingDir, configFile, projectName)
+	if !hasValidFile {
+		return "", fmt.Errorf("在工作目录中未找到有效的 Compose 配置文件（如 docker-compose.yml / compose.yaml），无法执行升级")
 	}
 
 	// 1. Pull
 	pullCmdArgs := append(append([]string{"compose"}, baseArgs...), "pull")
 	cmdPull := exec.CommandContext(ctx, "docker", pullCmdArgs...)
-	if workingDir != "" {
-		cmdPull.Dir = workingDir
+	if workDir != "" {
+		cmdPull.Dir = workDir
 	}
 	outPull, errPull := cmdPull.CombinedOutput()
 	if errPull != nil {
 		// Fallback to docker-compose
 		pullCmdArgsOld := append(baseArgs, "pull")
 		cmdPullOld := exec.CommandContext(ctx, "docker-compose", pullCmdArgsOld...)
-		if workingDir != "" {
-			cmdPullOld.Dir = workingDir
+		if workDir != "" {
+			cmdPullOld.Dir = workDir
 		}
 		outPullOld, errPullOld := cmdPullOld.CombinedOutput()
 		if errPullOld != nil {
@@ -559,16 +642,16 @@ func (m *DockerManager) UpgradeStack(workingDir, configFile, projectName string)
 	// 2. Up -d
 	upCmdArgs := append(append([]string{"compose"}, baseArgs...), "up", "-d")
 	cmdUp := exec.CommandContext(ctx, "docker", upCmdArgs...)
-	if workingDir != "" {
-		cmdUp.Dir = workingDir
+	if workDir != "" {
+		cmdUp.Dir = workDir
 	}
 	outUp, errUp := cmdUp.CombinedOutput()
 	if errUp != nil {
 		// Fallback to docker-compose
 		upCmdArgsOld := append(baseArgs, "up", "-d")
 		cmdUpOld := exec.CommandContext(ctx, "docker-compose", upCmdArgsOld...)
-		if workingDir != "" {
-			cmdUpOld.Dir = workingDir
+		if workDir != "" {
+			cmdUpOld.Dir = workDir
 		}
 		outUpOld, errUpOld := cmdUpOld.CombinedOutput()
 		if errUpOld != nil {
@@ -584,78 +667,88 @@ func (m *DockerManager) DownStack(workingDir, configFile, projectName string) (s
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 	defer cancel()
 
-	var baseArgs []string
-	if configFile != "" {
-		baseArgs = append(baseArgs, "-f", configFile)
-	}
-	if projectName != "" {
-		baseArgs = append(baseArgs, "-p", projectName)
-	}
+	workDir, baseArgs, hasValidFile := resolveComposeArgs(workingDir, configFile, projectName)
 
-	downCmdArgs := append(append([]string{"compose"}, baseArgs...), "down")
-	cmdDown := exec.CommandContext(ctx, "docker", downCmdArgs...)
-	if workingDir != "" {
-		cmdDown.Dir = workingDir
-	}
-	outDown, errDown := cmdDown.CombinedOutput()
-	if errDown != nil {
+	if hasValidFile || projectName != "" {
+		downCmdArgs := append(append([]string{"compose"}, baseArgs...), "down")
+		cmdDown := exec.CommandContext(ctx, "docker", downCmdArgs...)
+		if workDir != "" {
+			cmdDown.Dir = workDir
+		}
+		outDown, errDown := cmdDown.CombinedOutput()
+		if errDown == nil {
+			return string(outDown), nil
+		}
+
 		// Fallback to docker-compose
 		downCmdArgsOld := append(baseArgs, "down")
 		cmdDownOld := exec.CommandContext(ctx, "docker-compose", downCmdArgsOld...)
-		if workingDir != "" {
-			cmdDownOld.Dir = workingDir
+		if workDir != "" {
+			cmdDownOld.Dir = workDir
 		}
 		outDownOld, errDownOld := cmdDownOld.CombinedOutput()
-		if errDownOld != nil {
-			return string(outDown), fmt.Errorf("执行 docker compose down 失败: %v (输出: %s)", errDown, string(outDown))
+		if errDownOld == nil {
+			return string(outDownOld), nil
 		}
-		outDown = outDownOld
 	}
 
-	return string(outDown), nil
+	// 降级策略：如果 compose 命令执行失败，直接通过 Docker API 停止属于该 project 的所有容器
+	containers, _ := m.getContainersByProject(projectName)
+	if len(containers) > 0 {
+		for _, c := range containers {
+			_ = m.StopContainer(c.ID)
+		}
+		return fmt.Sprintf("已通过 Docker API 成功下线属于 %s 的 %d 个容器", projectName, len(containers)), nil
+	}
+
+	return "", fmt.Errorf("下线失败：未找到有效配置文件或运行中容器")
 }
 
 func (m *DockerManager) ClearStack(workingDir, configFile, projectName string) (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
 
-	var baseArgs []string
-	if configFile != "" {
-		baseArgs = append(baseArgs, "-f", configFile)
-	}
-	if projectName != "" {
-		baseArgs = append(baseArgs, "-p", projectName)
-	}
+	workDir, baseArgs, hasValidFile := resolveComposeArgs(workingDir, configFile, projectName)
 
-	// 1. docker compose down -v --remove-orphans (removes containers, networks, and named/anonymous volumes)
-	downCmdArgs := append(append([]string{"compose"}, baseArgs...), "down", "-v", "--remove-orphans")
-	cmdDown := exec.CommandContext(ctx, "docker", downCmdArgs...)
-	if workingDir != "" {
-		cmdDown.Dir = workingDir
-	}
-	outDown, errDown := cmdDown.CombinedOutput()
-	if errDown != nil {
-		// Fallback to docker-compose
-		downCmdArgsOld := append(baseArgs, "down", "-v", "--remove-orphans")
-		cmdDownOld := exec.CommandContext(ctx, "docker-compose", downCmdArgsOld...)
-		if workingDir != "" {
-			cmdDownOld.Dir = workingDir
-		}
-		outDownOld, errDownOld := cmdDownOld.CombinedOutput()
-		if errDownOld != nil {
-			return string(outDown), fmt.Errorf("执行 docker compose down -v 失败: %v (输出: %s)", errDown, string(outDown))
-		}
-		outDown = outDownOld
-	}
+	var outputLog strings.Builder
 
-	// 2. Remove stack directory if workingDir is valid and safe
-	cleanDir := filepath.Clean(workingDir)
-	if cleanDir == "" || cleanDir == "." {
-		if configFile != "" {
-			cleanDir = filepath.Clean(filepath.Dir(configFile))
+	// 1. 尝试执行 docker compose down -v --remove-orphans
+	if hasValidFile || projectName != "" {
+		downCmdArgs := append(append([]string{"compose"}, baseArgs...), "down", "-v", "--remove-orphans")
+		cmdDown := exec.CommandContext(ctx, "docker", downCmdArgs...)
+		if workDir != "" {
+			cmdDown.Dir = workDir
+		}
+		outDown, errDown := cmdDown.CombinedOutput()
+		if errDown == nil {
+			outputLog.WriteString(string(outDown))
+		} else {
+			// Fallback to docker-compose
+			downCmdArgsOld := append(baseArgs, "down", "-v", "--remove-orphans")
+			cmdDownOld := exec.CommandContext(ctx, "docker-compose", downCmdArgsOld...)
+			if workDir != "" {
+				cmdDownOld.Dir = workDir
+			}
+			outDownOld, errDownOld := cmdDownOld.CombinedOutput()
+			if errDownOld == nil {
+				outputLog.WriteString(string(outDownOld))
+			}
 		}
 	}
 
+	// 2. 强力兜底清理：无论是否有 compose 文件，直接通过 Docker API 清理属于该 project 的残留容器
+	containers, _ := m.getContainersByProject(projectName)
+	for _, c := range containers {
+		_ = m.cli.ContainerStop(ctx, c.ID, container.StopOptions{})
+		_ = m.cli.ContainerRemove(ctx, c.ID, container.RemoveOptions{
+			RemoveVolumes: true,
+			Force:         true,
+		})
+		outputLog.WriteString(fmt.Sprintf("\n已强制移除容器: %s", c.DisplayName))
+	}
+
+	// 3. 删除栈工作目录（安全校验保护）
+	cleanDir := filepath.Clean(workDir)
 	if cleanDir != "" && cleanDir != "." {
 		protectedDirs := map[string]bool{
 			"/":              true,
@@ -673,43 +766,62 @@ func (m *DockerManager) ClearStack(workingDir, configFile, projectName string) (
 		}
 
 		if protectedDirs[cleanDir] {
-			return string(outDown), fmt.Errorf("受保护的系统/根目录拒绝删除: %s", cleanDir)
+			return outputLog.String(), fmt.Errorf("受保护的系统/根目录拒绝删除: %s", cleanDir)
 		}
 
 		if fi, err := os.Stat(cleanDir); err == nil && fi.IsDir() {
 			if err := os.RemoveAll(cleanDir); err != nil {
-				return string(outDown), fmt.Errorf("容器与虚拟卷已清除，但删除栈目录 %s 失败: %v", cleanDir, err)
+				return outputLog.String(), fmt.Errorf("容器已清除，但删除栈目录 %s 失败: %v", cleanDir, err)
 			}
+			outputLog.WriteString(fmt.Sprintf("\n已彻底删除栈目录: %s", cleanDir))
 		}
 	}
 
-	return string(outDown), nil
+	return outputLog.String(), nil
 }
 
 func (m *DockerManager) UpStack(workingDir, configFile, projectName string) (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
 
-	var baseArgs []string
-	if configFile != "" {
-		baseArgs = append(baseArgs, "-f", configFile)
-	}
-	if projectName != "" {
-		baseArgs = append(baseArgs, "-p", projectName)
+	workDir, baseArgs, hasValidFile := resolveComposeArgs(workingDir, configFile, projectName)
+
+	// 如果没有找到有效的 compose 配置文件
+	if !hasValidFile {
+		// 降级尝试：如果已有属于该 project 的停止容器，尝试直接使用 Docker API 启动
+		containers, _ := m.getContainersByProject(projectName)
+		if len(containers) > 0 {
+			var started []string
+			var errs []string
+			for _, c := range containers {
+				if err := m.StartContainer(c.ID); err == nil {
+					started = append(started, c.DisplayName)
+				} else {
+					errs = append(errs, fmt.Sprintf("%s: %v", c.DisplayName, err))
+				}
+			}
+			if len(started) > 0 && len(errs) == 0 {
+				return fmt.Sprintf("已成功拉起该栈已有容器: %s (未找到 compose 配置文件，已通过 Docker 原生接口启动)", strings.Join(started, ", ")), nil
+			}
+			if len(errs) > 0 {
+				return "", fmt.Errorf("未找到 Compose 配置文件，且启动已有容器失败: %s", strings.Join(errs, "; "))
+			}
+		}
+		return "", fmt.Errorf("工作目录 %s 中未找到有效的 Compose 配置文件（如 compose.yaml 或 docker-compose.yml），无法上线", workDir)
 	}
 
 	upCmdArgs := append(append([]string{"compose"}, baseArgs...), "up", "-d")
 	cmdUp := exec.CommandContext(ctx, "docker", upCmdArgs...)
-	if workingDir != "" {
-		cmdUp.Dir = workingDir
+	if workDir != "" {
+		cmdUp.Dir = workDir
 	}
 	outUp, errUp := cmdUp.CombinedOutput()
 	if errUp != nil {
 		// Fallback to docker-compose
 		upCmdArgsOld := append(baseArgs, "up", "-d")
 		cmdUpOld := exec.CommandContext(ctx, "docker-compose", upCmdArgsOld...)
-		if workingDir != "" {
-			cmdUpOld.Dir = workingDir
+		if workDir != "" {
+			cmdUpOld.Dir = workDir
 		}
 		outUpOld, errUpOld := cmdUpOld.CombinedOutput()
 		if errUpOld != nil {
