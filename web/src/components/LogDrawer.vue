@@ -139,7 +139,7 @@ onUnmounted(() => {
       <div 
         v-if="isOpen" 
         @click="emit('close')" 
-        class="fixed inset-0 bg-neutral-950/60 backdrop-blur-xs z-50"
+        class="fixed inset-0 bg-black/15 dark:bg-black/35 backdrop-blur-md transition-all z-50"
       ></div>
     </Transition>
 

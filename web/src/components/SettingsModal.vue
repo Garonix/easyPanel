@@ -142,21 +142,15 @@ onMounted(() => {
   <Teleport to="body">
     <Transition
       enter-active-class="transition duration-200 ease-out"
-      enter-from-class="opacity-0 scale-95"
-      enter-to-class="opacity-100 scale-100"
+      enter-from-class="opacity-0"
+      enter-to-class="opacity-100"
       leave-active-class="transition duration-150 ease-in"
-      leave-from-class="opacity-100 scale-100"
-      leave-to-class="opacity-0 scale-95"
+      leave-from-class="opacity-100"
+      leave-to-class="opacity-0"
     >
-      <div v-if="isOpen" class="fixed inset-0 z-50 flex items-center justify-center p-4">
-        <!-- Backdrop -->
-        <div 
-          class="fixed inset-0 bg-black/60 backdrop-blur-sm" 
-          @click="handleClose"
-        ></div>
-
+      <div v-if="isOpen" class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/15 dark:bg-black/35 backdrop-blur-md transition-all" @click.self="handleClose">
         <!-- Dialog Window -->
-        <div class="relative w-full max-w-md card-base bg-white dark:bg-neutral-900 p-6 shadow-2xl border border-neutral-200 dark:border-neutral-800 rounded-2xl z-10 font-sans">
+        <div class="relative w-full max-w-md card-base bg-white dark:bg-neutral-900 p-6 shadow-2xl border border-neutral-200/80 dark:border-neutral-800 rounded-2xl z-10 font-sans animate-in fade-in zoom-in-95 duration-200">
           
           <!-- State A: Countdown & Automatic Redirect Overlay -->
           <div v-if="isRedirecting" class="py-6 text-center space-y-4">
