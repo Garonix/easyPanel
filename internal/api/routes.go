@@ -112,7 +112,8 @@ func handleDevEnvEcosystem(c *gin.Context) {
 	if id == "" {
 		id = "nodejs"
 	}
-	detail, err := devenv.DefaultManager.GetEcosystemDetail(id)
+	forceRefresh := c.Query("refresh") == "true" || c.Query("refresh") == "1"
+	detail, err := devenv.DefaultManager.GetEcosystemDetail(id, forceRefresh)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
@@ -153,7 +154,8 @@ func handleDevEnvDeleteCachedPackage(c *gin.Context) {
 }
 
 func handleDevEnvOverview(c *gin.Context) {
-	overview, err := devenv.DefaultManager.GetOverview()
+	forceRefresh := c.Query("refresh") == "true" || c.Query("refresh") == "1"
+	overview, err := devenv.DefaultManager.GetOverview(forceRefresh)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return

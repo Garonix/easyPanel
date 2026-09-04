@@ -509,14 +509,17 @@ export async function fetchDevEnvRuntimes() {
   return res.json()
 }
 
-export async function fetchDevEnvEcosystem(id) {
-  const res = await apiFetch(`${API_BASE}/devenv/ecosystem?id=${encodeURIComponent(id)}`)
+export async function fetchDevEnvEcosystem(id, refresh = false) {
+  const q = new URLSearchParams({ id })
+  if (refresh) q.set('refresh', 'true')
+  const res = await apiFetch(`${API_BASE}/devenv/ecosystem?${q.toString()}`)
   if (!res.ok) throw new Error(`Failed to fetch ecosystem detail for ${id}`)
   return res.json()
 }
 
-export async function fetchDevEnvOverview() {
-  const res = await apiFetch(`${API_BASE}/devenv/overview`)
+export async function fetchDevEnvOverview(refresh = false) {
+  const url = refresh ? `${API_BASE}/devenv/overview?refresh=true` : `${API_BASE}/devenv/overview`
+  const res = await apiFetch(url)
   if (!res.ok) throw new Error('Failed to fetch dev environment overview')
   return res.json()
 }

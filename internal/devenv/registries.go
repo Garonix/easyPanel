@@ -278,18 +278,24 @@ func (m *DevEnvManager) SetRegistry(category, rawURL string) error {
 		return fmt.Errorf("镜像源地址不能为空")
 	}
 
+	var err error
 	switch category {
 	case "nodejs":
-		return m.setNodeRegistry(rawURL)
+		err = m.setNodeRegistry(rawURL)
 	case "python":
-		return m.setPythonRegistry(rawURL)
+		err = m.setPythonRegistry(rawURL)
 	case "golang":
-		return m.setGoRegistry(rawURL)
+		err = m.setGoRegistry(rawURL)
 	case "rust":
-		return m.setRustRegistry(rawURL)
+		err = m.setRustRegistry(rawURL)
 	default:
 		return fmt.Errorf("不支持设置该生态的镜像源: %s", category)
 	}
+
+	if err == nil {
+		m.InvalidateDevEnvCache()
+	}
+	return err
 }
 
 func (m *DevEnvManager) setNodeRegistry(targetURL string) error {

@@ -247,7 +247,6 @@ async function initDevEnv() {
       { id: 'overview', name: '总览' },
       ...detected
     ]
-    activeEnvId.value = 'overview'
     await loadOverview()
   } catch (err) {
     emit('notify', { message: '探测开发环境失败: ' + err.message, type: 'error' })
@@ -258,10 +257,24 @@ async function initDevEnv() {
 
 // Load global overview
 async function loadOverview(forceRefresh = false) {
+  if (!forceRefresh && overviewData.value) {
+    return
+  }
   overviewLoading.value = true
   try {
-    const data = await fetchDevEnvOverview()
+    const data = await fetchDevEnvOverview(forceRefresh)
     overviewData.value = data
+
+    // SWR Cache: Pre-populate ecosystem cache from overview data
+    if (data && data.environments && Array.isArray(data.environments)) {
+      data.environments.forEach(env => {
+        const envCaches = (data.caches || []).filter(c => c.category === env.id)
+        ecosystemCache.value[env.id] = {
+          environment: env,
+          caches: envCaches
+        }
+      })
+    }
   } catch (err) {
     emit('notify', { message: '获取全局开发环境概览失败: ' + err.message, type: 'error' })
   } finally {
@@ -276,9 +289,11 @@ async function loadEcosystemDetail(envId, forceRefresh = false) {
     return
   }
 
-  detailLoading.value = true
+  if (!ecosystemCache.value[envId]) {
+    detailLoading.value = true
+  }
   try {
-    const detail = await fetchDevEnvEcosystem(envId)
+    const detail = await fetchDevEnvEcosystem(envId, forceRefresh)
     ecosystemCache.value[envId] = detail
   } catch (err) {
     emit('notify', { message: `加载 ${envId} 详情失败: ` + err.message, type: 'error' })
@@ -294,8 +309,9 @@ watch(activeEnvId, (newId) => {
   } else if (newId) {
     pkgSearch.value = ''
     loadEcosystemDetail(newId)
-    if (registries.value[newId]?.currentRegistry) {
-      testUrlLatency(registries.value[newId].currentRegistry)
+    const currReg = registries.value[newId]?.currentRegistry
+    if (currReg && !latencyMap.value[currReg]) {
+      testUrlLatency(currReg)
     }
   }
 })
@@ -780,7 +796,7 @@ async function handleSwitchRegistry(category, targetUrl) {
 }
 
 async function testUrlLatency(url) {
-  if (!url || url === 'crates.io') return
+  if (!url || url === 'crates.io' || latencyMap.value[url]?.testing) return
   latencyMap.value[url] = { ms: 0, testing: true, ok: null }
   try {
     const res = await testDevEnvRegistry(url)
