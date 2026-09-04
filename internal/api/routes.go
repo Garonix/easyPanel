@@ -93,6 +93,9 @@ func SetupRouter(r *gin.Engine) {
 		api.POST("/devenv/version/remove", handleDevEnvRemoveVersion)
 		api.POST("/devenv/version/use", handleDevEnvUseVersion)
 		api.POST("/devenv/package/action", handleDevEnvPackageAction)
+		api.GET("/devenv/registries", handleDevEnvRegistries)
+		api.POST("/devenv/registry/set", handleDevEnvSetRegistry)
+		api.POST("/devenv/registry/test", handleDevEnvTestRegistry)
 
 		// Terminal
 		api.GET("/terminal/ws", terminal.HandleHostTerminal)
@@ -234,6 +237,51 @@ func handleDevEnvPackageAction(c *gin.Context) {
 	}
 
 	c.JSON(http.StatusOK, gin.H{"message": fmt.Sprintf("操作成功: %s %s", req.Action, req.Name), "output": output})
+}
+
+func handleDevEnvRegistries(c *gin.Context) {
+	regs := devenv.DefaultManager.GetAllRegistries()
+	c.JSON(http.StatusOK, regs)
+}
+
+func handleDevEnvSetRegistry(c *gin.Context) {
+	var req struct {
+		Category string `json:"category"`
+		URL      string `json:"url"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil || req.Category == "" || req.URL == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "请提供生态类型与镜像源地址"})
+		return
+	}
+
+	if err := devenv.DefaultManager.SetRegistry(req.Category, req.URL); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"message":  fmt.Sprintf("已成功切换 %s 镜像源", req.Category),
+		"category": req.Category,
+		"url":      req.URL,
+	})
+}
+
+func handleDevEnvTestRegistry(c *gin.Context) {
+	var req struct {
+		URL string `json:"url"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil || req.URL == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "请提供需要测速的镜像源地址"})
+		return
+	}
+
+	latency, ok, err := devenv.TestRegistryLatency(req.URL)
+	if err != nil {
+		c.JSON(http.StatusOK, gin.H{"latencyMs": -1, "reachable": false, "error": err.Error()})
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{"latencyMs": latency, "reachable": ok})
 }
 
 func handleSystemOverview(c *gin.Context) {

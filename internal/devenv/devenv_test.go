@@ -1,6 +1,7 @@
 package devenv
 
 import (
+	"strings"
 	"testing"
 )
 
@@ -65,4 +66,44 @@ func TestInspectCachePackages(t *testing.T) {
 	_, _ = DefaultManager.InspectCachePackages("yarn_cache")
 	_, _ = DefaultManager.InspectCachePackages("conda_pkgs")
 	_, _ = DefaultManager.InspectCachePackages("cargo_src_cache")
+}
+
+func TestRegistries(t *testing.T) {
+	regs := DefaultManager.GetAllRegistries()
+	if len(regs) != 4 {
+		t.Fatalf("Expected 4 registries, got %d", len(regs))
+	}
+
+	for cat, r := range regs {
+		t.Logf("[%s] Name: %s, Current: %s, Installed: %v, Presets: %d, Custom: %v",
+			cat, r.Name, r.CurrentRegistry, r.Installed, len(r.Presets), r.IsCustom)
+	}
+
+	// Test latency check
+	lat, ok, err := TestRegistryLatency("https://registry.npmmirror.com/")
+	if err != nil {
+		t.Logf("Latency test error: %v", err)
+	} else {
+		t.Logf("npmmirror latency: %d ms, reachable: %v", lat, ok)
+	}
+}
+
+func TestSetRegistry(t *testing.T) {
+	// Test Go GOPROXY switch
+	origGo := DefaultManager.GetGoRegistry().CurrentRegistry
+
+	err := DefaultManager.SetRegistry("golang", "https://goproxy.cn,direct")
+	if err != nil {
+		t.Fatalf("SetRegistry golang failed: %v", err)
+	}
+
+	newGo := DefaultManager.GetGoRegistry()
+	if !strings.Contains(newGo.CurrentRegistry, "goproxy.cn") {
+		t.Fatalf("Expected goproxy.cn in current registry, got: %s", newGo.CurrentRegistry)
+	}
+	t.Logf("Successfully switched Go registry to: %s", newGo.CurrentRegistry)
+
+	// Restore original
+	_ = DefaultManager.SetRegistry("golang", origGo)
+	t.Logf("Restored Go registry to: %s", origGo)
 }

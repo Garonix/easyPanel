@@ -582,3 +582,33 @@ export async function actionDevEnvPackage(manager, action, name) {
   if (!res.ok) throw new Error(data.error || 'Failed to execute package action')
   return data
 }
+
+export async function fetchDevEnvRegistries() {
+  const res = await apiFetch(`${API_BASE}/devenv/registries`)
+  const data = await res.json()
+  if (!res.ok) throw new Error(data.error || 'Failed to fetch registries')
+  return data
+}
+
+export async function setDevEnvRegistry(category, url) {
+  const res = await apiFetch(`${API_BASE}/devenv/registry/set`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ category, url })
+  })
+  const data = await res.json()
+  if (!res.ok) throw new Error(data.error || 'Failed to set registry')
+  return data
+}
+
+export async function testDevEnvRegistry(url) {
+  const res = await apiFetch(`${API_BASE}/devenv/registry/test`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ url })
+  })
+  const data = await res.json()
+  if (!res.ok) throw new Error(data.error || 'Failed to test registry latency')
+  return data
+}
+

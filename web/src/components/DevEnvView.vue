@@ -23,7 +23,9 @@ import {
   ArrowUpDown,
   Square,
   CheckSquare,
-  Info
+  Info,
+  Globe,
+  Zap
 } from 'lucide-vue-next'
 import { 
   fetchDevEnvRuntimes, 
@@ -35,6 +37,9 @@ import {
   removeDevEnvVersion, 
   useDevEnvVersion,
   actionDevEnvPackage,
+  fetchDevEnvRegistries,
+  setDevEnvRegistry,
+  testDevEnvRegistry,
   formatBytes 
 } from '../api/client'
 import ConfirmModal from './ConfirmModal.vue'
@@ -110,6 +115,19 @@ const currentEnv = computed(() => {
 
 const currentEnvCaches = computed(() => {
   return currentDetail.value?.caches || []
+})
+
+// Mirror Registry State
+const registries = ref({})
+const registryLoading = ref(false)
+const registrySwitching = ref(false)
+const customRegistryInput = ref('')
+const isEditingCustomRegistry = ref(false)
+const latencyMap = ref({}) // { [url]: { ms: number, testing: boolean, ok: boolean } }
+
+const currentRegistryInfo = computed(() => {
+  if (!activeEnvId.value || activeEnvId.value === 'overview') return null
+  return registries.value[activeEnvId.value] || null
 })
 
 // Ecosystem disk usage distribution bars for overview
@@ -276,11 +294,15 @@ watch(activeEnvId, (newId) => {
   } else if (newId) {
     pkgSearch.value = ''
     loadEcosystemDetail(newId)
+    if (registries.value[newId]?.currentRegistry) {
+      testUrlLatency(registries.value[newId].currentRegistry)
+    }
   }
 })
 
 // Manual refresh
 async function handleRefreshCurrent() {
+  loadRegistries()
   if (activeEnvId.value === 'overview') {
     await loadOverview(true)
   } else if (activeEnvId.value) {
@@ -727,8 +749,69 @@ async function handleCopy(text, id) {
   }
 }
 
+// Registry Actions
+async function loadRegistries() {
+  registryLoading.value = true
+  try {
+    const res = await fetchDevEnvRegistries()
+    registries.value = res || {}
+  } catch (err) {
+    console.error('Failed to load registries', err)
+  } finally {
+    registryLoading.value = false
+  }
+}
+
+async function handleSwitchRegistry(category, targetUrl) {
+  if (!targetUrl || registrySwitching.value) return
+  registrySwitching.value = true
+  try {
+    await setDevEnvRegistry(category, targetUrl)
+    emit('notify', { message: `镜像源已成功切换至: ${targetUrl}`, type: 'success' })
+    await loadRegistries()
+    isEditingCustomRegistry.value = false
+    customRegistryInput.value = ''
+    testUrlLatency(targetUrl)
+  } catch (err) {
+    emit('notify', { message: `切换镜像源失败: ${err.message}`, type: 'error' })
+  } finally {
+    registrySwitching.value = false
+  }
+}
+
+async function testUrlLatency(url) {
+  if (!url || url === 'crates.io') return
+  latencyMap.value[url] = { ms: 0, testing: true, ok: null }
+  try {
+    const res = await testDevEnvRegistry(url)
+    if (res.reachable && res.latencyMs >= 0) {
+      latencyMap.value[url] = { ms: res.latencyMs, testing: false, ok: true }
+    } else {
+      latencyMap.value[url] = { ms: -1, testing: false, ok: false }
+    }
+  } catch {
+    latencyMap.value[url] = { ms: -1, testing: false, ok: false }
+  }
+}
+
+async function testAllPresetsLatency(category) {
+  const info = registries.value[category]
+  if (!info || !info.presets) return
+  for (const preset of info.presets) {
+    testUrlLatency(preset.url)
+  }
+}
+
+function isCurrentPreset(current, presetUrl) {
+  if (!current || !presetUrl) return false
+  const c = current.toLowerCase().replace(/\/+$/, '')
+  const p = presetUrl.toLowerCase().replace(/\/+$/, '')
+  return c === p
+}
+
 onMounted(() => {
   initDevEnv()
+  loadRegistries()
 })
 </script>
 
@@ -953,6 +1036,45 @@ onMounted(() => {
         </div>
       </div>
 
+      <!-- Overview Registries Quick Switch Card -->
+      <div v-if="Object.keys(registries).length > 0" class="card-base p-5 space-y-3 font-sans">
+        <div class="flex items-center justify-between pb-3 border-b border-neutral-100 dark:border-neutral-800/80">
+          <div class="flex items-center gap-2.5">
+            <Globe class="w-4 h-4 text-indigo-500" />
+            <h3 class="font-bold text-sm text-neutral-900 dark:text-white">各生态镜像加速源速览</h3>
+          </div>
+          <span class="text-xs text-neutral-400">点击各生态卡片可一键切换或输入私有源</span>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+          <div 
+            v-for="(reg, cat) in registries" 
+            :key="cat"
+            @click="activeEnvId = cat"
+            class="p-3.5 rounded-xl bg-neutral-50/70 dark:bg-neutral-950/40 border border-neutral-200/70 dark:border-neutral-800/70 hover:border-indigo-500/40 transition-all cursor-pointer group flex flex-col justify-between gap-2"
+          >
+            <div class="flex items-center justify-between">
+              <span class="font-bold text-xs text-neutral-900 dark:text-white flex items-center gap-1.5">
+                <span class="w-2 h-2 rounded-full" :class="getCategoryDot(cat)"></span>
+                {{ reg.name.split(' ')[0] }}
+              </span>
+              <span 
+                class="px-1.5 py-0.2 rounded text-[10px] font-mono"
+                :class="reg.isCustom ? 'bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20' : 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20'"
+              >
+                {{ reg.isCustom ? '自定义' : '预设源' }}
+              </span>
+            </div>
+            <div class="text-[11px] font-mono text-neutral-600 dark:text-neutral-300 truncate" :title="reg.currentRegistry">
+              {{ reg.currentRegistry }}
+            </div>
+            <div class="text-[10px] text-indigo-600 dark:text-indigo-400 font-medium group-hover:translate-x-0.5 transition-transform flex items-center justify-end">
+              管理镜像源 →
+            </div>
+          </div>
+        </div>
+      </div>
+
       <!-- Zero-State Silence Fallback -->
       <div v-else-if="overviewData && overviewData.environments.length === 0" class="card-base p-12 text-center text-neutral-400 font-sans space-y-3">
         <Package class="w-10 h-10 mx-auto text-neutral-300 dark:text-neutral-700" />
@@ -1093,6 +1215,113 @@ onMounted(() => {
 
         </div>
 
+      </div>
+
+      <!-- Registry Mirror Configuration Card -->
+      <div v-if="currentRegistryInfo" class="card-base p-5 space-y-3.5 font-sans">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-neutral-100 dark:border-neutral-800/80">
+          <div class="flex items-center gap-3">
+            <div class="w-9 h-9 rounded-xl bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 flex items-center justify-center flex-shrink-0">
+              <Globe class="w-4 h-4" />
+            </div>
+            <div>
+              <div class="flex items-center gap-2">
+                <h3 class="font-bold text-sm text-neutral-900 dark:text-white">包管理器镜像源</h3>
+                <span 
+                  class="px-2 py-0.5 rounded text-[10px] font-mono font-medium"
+                  :class="currentRegistryInfo.isCustom ? 'bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20' : 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20'"
+                >
+                  {{ currentRegistryInfo.isCustom ? '自定义源' : '已加速' }}
+                </span>
+              </div>
+              <div class="text-xs text-neutral-500 dark:text-neutral-400 flex items-center gap-1.5 mt-0.5 font-mono">
+                <span class="text-neutral-400 font-sans">当前生效:</span>
+                <span class="font-bold text-neutral-800 dark:text-neutral-200 select-all">{{ currentRegistryInfo.currentRegistry }}</span>
+                <span 
+                  v-if="latencyMap[currentRegistryInfo.currentRegistry]?.ms > 0"
+                  class="ml-1 text-[10px] text-emerald-600 dark:text-emerald-400 font-bold flex items-center gap-0.5"
+                >
+                  <Zap class="w-2.5 h-2.5" />
+                  {{ latencyMap[currentRegistryInfo.currentRegistry].ms }}ms
+                </span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Actions -->
+          <div class="flex items-center gap-2">
+            <button
+              @click="testAllPresetsLatency(currentRegistryInfo.category)"
+              class="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-medium bg-neutral-100 hover:bg-neutral-200 dark:bg-neutral-800 dark:hover:bg-neutral-700 text-neutral-700 dark:text-neutral-300 transition-colors cursor-pointer"
+              title="并发测速所有预设源"
+            >
+              <Zap class="w-3.5 h-3.5 text-amber-500" />
+              <span>测速</span>
+            </button>
+            <button
+              @click="isEditingCustomRegistry = !isEditingCustomRegistry"
+              class="px-3 py-1.5 rounded-xl text-xs font-medium border border-neutral-200 dark:border-neutral-700 text-neutral-700 dark:text-neutral-300 hover:bg-neutral-50 dark:hover:bg-neutral-800 transition-colors cursor-pointer"
+            >
+              {{ isEditingCustomRegistry ? '收起自定义' : '自定义源' }}
+            </button>
+          </div>
+        </div>
+
+        <!-- Custom URL Input -->
+        <div v-if="isEditingCustomRegistry" class="p-3.5 rounded-xl bg-neutral-50 dark:bg-neutral-950/70 border border-neutral-200 dark:border-neutral-800 space-y-2">
+          <div class="text-xs font-medium text-neutral-700 dark:text-neutral-300">输入自定义私有源或企业内网镜像地址</div>
+          <div class="flex items-center gap-2">
+            <input
+              v-model="customRegistryInput"
+              type="text"
+              placeholder="如 https://nexus.company.com/repository/npm-group/"
+              class="flex-1 px-3 py-1.5 text-xs font-mono rounded-xl bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 text-neutral-900 dark:text-white placeholder:text-neutral-400 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+              @keydown.enter="handleSwitchRegistry(currentRegistryInfo.category, customRegistryInput)"
+            />
+            <button
+              @click="handleSwitchRegistry(currentRegistryInfo.category, customRegistryInput)"
+              :disabled="!customRegistryInput.trim() || registrySwitching"
+              class="px-3.5 py-1.5 rounded-xl text-xs font-semibold bg-neutral-900 dark:bg-neutral-100 text-white dark:text-neutral-900 hover:bg-neutral-800 dark:hover:bg-neutral-200 disabled:opacity-40 transition-colors cursor-pointer"
+            >
+              {{ registrySwitching ? '应用中...' : '应用并生效' }}
+            </button>
+          </div>
+        </div>
+
+        <!-- Presets Grid -->
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+          <div
+            v-for="preset in currentRegistryInfo.presets"
+            :key="preset.id"
+            @click="handleSwitchRegistry(currentRegistryInfo.category, preset.url)"
+            class="p-3 rounded-xl border transition-all cursor-pointer group flex flex-col justify-between gap-1.5 relative overflow-hidden"
+            :class="isCurrentPreset(currentRegistryInfo.currentRegistry, preset.url) 
+              ? 'bg-indigo-50/50 dark:bg-indigo-950/20 border-indigo-500/40 dark:border-indigo-500/40 ring-1 ring-indigo-500/20' 
+              : 'bg-neutral-50/60 dark:bg-neutral-950/40 border-neutral-200/70 dark:border-neutral-800/70 hover:border-neutral-300 dark:hover:border-neutral-700'"
+          >
+            <div class="flex items-center justify-between">
+              <span class="font-bold text-xs text-neutral-900 dark:text-white truncate" :title="preset.name">
+                {{ preset.name }}
+              </span>
+              <CheckCircle2 v-if="isCurrentPreset(currentRegistryInfo.currentRegistry, preset.url)" class="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400 flex-shrink-0" />
+            </div>
+
+            <div class="text-[11px] font-mono text-neutral-400 truncate" :title="preset.url">
+              {{ preset.url }}
+            </div>
+
+            <!-- Latency badge -->
+            <div class="flex items-center justify-between pt-1 border-t border-neutral-100 dark:border-neutral-800/60 text-[10px]">
+              <span class="text-neutral-400 font-sans">网络延迟</span>
+              <span v-if="latencyMap[preset.url]?.testing" class="text-neutral-400 animate-pulse font-mono">测速中...</span>
+              <span v-else-if="latencyMap[preset.url]?.ok" class="font-mono font-bold" :class="latencyMap[preset.url].ms < 100 ? 'text-emerald-500' : latencyMap[preset.url].ms < 300 ? 'text-amber-500' : 'text-rose-500'">
+                {{ latencyMap[preset.url].ms }} ms
+              </span>
+              <span v-else-if="latencyMap[preset.url]?.ok === false" class="text-rose-500 font-sans">超时</span>
+              <span v-else class="text-neutral-400 font-mono">-</span>
+            </div>
+          </div>
+        </div>
       </div>
 
       <!-- Bottom Detailed Section 1: Caches (缓存) -->
