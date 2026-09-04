@@ -7,12 +7,14 @@ import {
   Check, 
   AlertCircle, 
   RefreshCw, 
-  ShieldAlert, 
   ExternalLink,
   Shield,
   KeyRound,
   Lock,
-  Power
+  Power,
+  Sun,
+  Moon,
+  LogOut
 } from 'lucide-vue-next'
 import { 
   fetchSettings, 
@@ -26,10 +28,18 @@ const props = defineProps({
   isOpen: {
     type: Boolean,
     default: false
+  },
+  isDarkMode: {
+    type: Boolean,
+    default: true
+  },
+  authStatus: {
+    type: Object,
+    default: null
   }
 })
 
-const emit = defineEmits(['close', 'notify'])
+const emit = defineEmits(['close', 'notify', 'toggleTheme', 'logout'])
 
 // Tab selection: 'network' | 'security'
 const activeSection = ref('network')
@@ -50,7 +60,6 @@ let countdownTimer = null
 
 // --- Security & Auth State ---
 const authEnabled = ref(false)
-const authUsername = ref('admin')
 
 // Form for enabling auth
 const enablePassword = ref('')
@@ -77,9 +86,6 @@ async function loadCurrentSettings() {
       targetPort.value = data.port
     }
     authEnabled.value = !!data.authEnabled
-    if (data.username) {
-      authUsername.value = data.username
-    }
   } catch (e) {
     console.error('Failed to load settings:', e)
   }
@@ -310,12 +316,37 @@ onMounted(() => {
                 </div>
                 <h3 class="font-bold text-sm text-neutral-900 dark:text-white">面板设置</h3>
               </div>
-              <button 
-                @click="handleClose"
-                class="p-1 rounded-lg text-neutral-400 hover:text-neutral-700 dark:hover:text-neutral-200 hover:bg-neutral-100 dark:hover:bg-neutral-800 transition-colors"
-              >
-                <X class="w-4 h-4" />
-              </button>
+              <div class="flex items-center gap-1.5">
+                <!-- Theme Toggle Button -->
+                <button
+                  type="button"
+                  @click="emit('toggleTheme')"
+                  class="p-1.5 rounded-lg text-neutral-500 hover:text-neutral-900 dark:text-neutral-400 dark:hover:text-white hover:bg-neutral-100 dark:hover:bg-neutral-800 transition-colors cursor-pointer"
+                  :title="isDarkMode ? '切换到浅色模式' : '切换到深色模式'"
+                >
+                  <Sun v-if="isDarkMode" class="w-4 h-4 text-amber-400" />
+                  <Moon v-else class="w-4 h-4 text-neutral-600 dark:text-neutral-300" />
+                </button>
+
+                <!-- Logout Button (if logged in) -->
+                <button
+                  v-if="authStatus?.enabled && authStatus?.authenticated"
+                  type="button"
+                  @click="emit('logout')"
+                  class="p-1.5 rounded-lg text-neutral-500 hover:text-rose-600 dark:text-neutral-400 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-colors cursor-pointer"
+                  title="退出登录"
+                >
+                  <LogOut class="w-4 h-4" />
+                </button>
+
+                <button 
+                  type="button"
+                  @click="handleClose"
+                  class="p-1.5 rounded-lg text-neutral-400 hover:text-neutral-700 dark:hover:text-neutral-200 hover:bg-neutral-100 dark:hover:bg-neutral-800 transition-colors cursor-pointer"
+                >
+                  <X class="w-4 h-4" />
+                </button>
+              </div>
             </div>
 
             <!-- Pure Tab Segment Routing (Following AGENTS.md) -->
@@ -396,18 +427,6 @@ onMounted(() => {
                 </div>
               </div>
 
-              <!-- Notice Box -->
-              <div class="p-3 bg-amber-500/10 border border-amber-500/20 rounded-xl text-[11px] text-amber-700 dark:text-amber-400 leading-relaxed space-y-1">
-                <div class="font-semibold flex items-center gap-1">
-                  <ShieldAlert class="w-3.5 h-3.5 flex-shrink-0" />
-                  <span>修改注意事项</span>
-                </div>
-                <p>
-                  1. 保存后服务将自动热重启并监听新端口，请确保云服务商安全组已放行该端口。<br/>
-                  2. 保存成功后页面将在 3 秒内自动重定向跳转。
-                </p>
-              </div>
-
               <!-- Actions Footer -->
               <div class="flex items-center justify-end gap-2 pt-3 border-t border-neutral-100 dark:border-neutral-800">
                 <button
@@ -440,9 +459,6 @@ onMounted(() => {
                   <div>
                     <div class="font-semibold text-neutral-900 dark:text-white flex items-center gap-1.5">
                       <span>{{ authEnabled ? '访问保护已启用' : '免密开放状态' }}</span>
-                      <span v-if="authEnabled" class="text-[10px] px-1.5 py-0.2 rounded bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 font-mono">
-                        {{ authUsername }}
-                      </span>
                     </div>
                     <div class="text-[10px] text-neutral-400 mt-0.5">
                       {{ authEnabled ? '所有受保护接口与 WebSocket 终端均强制鉴权' : '公网部署建议开启密码保护以杜绝未授权访问' }}

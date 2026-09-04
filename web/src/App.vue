@@ -1,6 +1,5 @@
 <script setup>
 import { ref, computed, onMounted, onUnmounted } from 'vue'
-import { Terminal as TerminalIcon } from 'lucide-vue-next'
 import Navbar from './components/Navbar.vue'
 import Dashboard from './components/Dashboard.vue'
 import ProcessNetworkView from './components/ProcessNetworkView.vue'
@@ -229,25 +228,6 @@ onUnmounted(() => {
       @notify="showNotification"
     />
 
-    <!-- Floating Dock Button to open Terminal when closed -->
-    <Transition
-      enter-active-class="transition-all duration-200 ease-out transform"
-      enter-from-class="-translate-x-full opacity-0"
-      enter-to-class="translate-x-0 opacity-100"
-      leave-active-class="transition-all duration-150 ease-in transform"
-      leave-from-class="translate-x-0 opacity-100"
-      leave-to-class="-translate-x-full opacity-0"
-    >
-      <button 
-        v-if="!isTerminalOpen"
-        @click="toggleTerminal"
-        class="fixed left-0 top-1/2 -translate-y-1/2 z-40 flex items-center justify-center py-2 px-1 bg-neutral-900/90 hover:bg-neutral-900 text-white dark:bg-neutral-100/90 dark:hover:bg-neutral-100 dark:text-neutral-950 rounded-r-lg shadow-md border border-l-0 border-neutral-700/50 dark:border-neutral-300/50 transition-all hover:px-1.5 group cursor-pointer"
-        title="展开网页终端 · 快捷键: ` 或 ~"
-      >
-        <TerminalIcon class="w-3.5 h-3.5 text-emerald-400 dark:text-emerald-600 transition-transform group-hover:scale-110" />
-      </button>
-    </Transition>
-
     <!-- RIGHT PANE: Entire Panel Interface -->
     <div class="flex-1 flex flex-col h-full overflow-hidden min-w-0 transition-all duration-300 ease-in-out">
       
@@ -258,6 +238,8 @@ onUnmounted(() => {
         :isDarkMode="isDarkMode"
         :isConnected="isConnected"
         :authStatus="authStatus"
+        :isTerminalOpen="isTerminalOpen"
+        @toggleTerminal="toggleTerminal"
         @toggleTheme="toggleTheme"
         @notify="showNotification"
         @logout="handleLogout"
@@ -302,7 +284,6 @@ onUnmounted(() => {
     <!-- Login Modal -->
     <LoginModal 
       :visible="isLoginModalOpen"
-      :defaultUsername="authStatus.username"
       @success="handleLoginSuccess"
     />
 

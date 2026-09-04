@@ -123,10 +123,6 @@ func (m *AuthManager) VerifyPassword(user, pass string) bool {
 		return true
 	}
 
-	if user != m.username {
-		return false
-	}
-
 	err := bcrypt.CompareHashAndPassword([]byte(m.passwordHash), []byte(pass))
 	return err == nil
 }

@@ -1,22 +1,17 @@
 <script setup>
 import { ref } from 'vue'
-import { Lock, KeyRound, ArrowRight, RefreshCw, AlertCircle, Shield } from 'lucide-vue-next'
+import { Lock, ArrowRight, RefreshCw, AlertCircle, Shield } from 'lucide-vue-next'
 import { login } from '../api/client'
 
 const props = defineProps({
   visible: {
     type: Boolean,
     default: false
-  },
-  defaultUsername: {
-    type: String,
-    default: 'admin'
   }
 })
 
 const emit = defineEmits(['success'])
 
-const username = ref(props.defaultUsername || 'admin')
 const password = ref('')
 const remember = ref(true)
 const loading = ref(false)
@@ -32,7 +27,7 @@ async function handleSubmit() {
   loading.value = true
 
   try {
-    const res = await login(username.value, password.value, remember.value)
+    const res = await login(password.value, remember.value)
     password.value = ''
     emit('success', res)
   } catch (err) {
@@ -66,27 +61,12 @@ async function handleSubmit() {
             </div>
             <div>
               <h2 class="text-sm font-bold text-neutral-900 dark:text-white">安全访问认证</h2>
-              <p class="text-[11px] text-neutral-400 mt-0.5">此实例已开启访问保护，请输入凭据</p>
+              <p class="text-[11px] text-neutral-400 mt-0.5">此实例已开启访问保护，请输入访问密码</p>
             </div>
           </div>
 
           <!-- Form -->
           <form @submit.prevent="handleSubmit" class="mt-4 space-y-3.5 text-xs">
-            <!-- Username Input -->
-            <div>
-              <div class="relative">
-                <input
-                  v-model.trim="username"
-                  type="text"
-                  required
-                  placeholder="账号 (默认 admin)"
-                  autocomplete="username"
-                  class="w-full pl-8 pr-3 py-2 rounded-xl bg-neutral-50 dark:bg-neutral-950 border border-neutral-200 dark:border-neutral-800 text-neutral-900 dark:text-white placeholder-neutral-400 text-xs focus:outline-none focus:ring-1 focus:ring-indigo-500 font-mono"
-                />
-                <KeyRound class="w-3.5 h-3.5 text-neutral-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
-              </div>
-            </div>
-
             <!-- Password Input -->
             <div>
               <div class="relative">
@@ -95,7 +75,7 @@ async function handleSubmit() {
                   type="password"
                   required
                   autofocus
-                  placeholder="访问密码"
+                  placeholder="输入访问密码"
                   autocomplete="current-password"
                   class="w-full pl-8 pr-3 py-2 rounded-xl bg-neutral-50 dark:bg-neutral-950 border border-neutral-200 dark:border-neutral-800 text-neutral-900 dark:text-white placeholder-neutral-400 text-xs focus:outline-none focus:ring-1 focus:ring-indigo-500 font-mono"
                 />

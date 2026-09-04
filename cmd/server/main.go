@@ -64,7 +64,7 @@ func main() {
 		log.Printf("局域网访问: http://%s:%d", ip, actualPort)
 	}
 	if auth.DefaultManager.IsEnabled() {
-		log.Printf("安全保护: 已开启 (管理员账号: %s)", auth.DefaultManager.GetUsername())
+		log.Printf("安全保护: 已开启 (访问密码已设置)")
 	} else {
 		log.Printf("安全保护: 未开启 (如需保护请在设置中设置密码或启动参数指定 -password)")
 	}

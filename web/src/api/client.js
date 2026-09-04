@@ -44,7 +44,15 @@ export async function fetchAuthStatus() {
   return res.json()
 }
 
-export async function login(username, password, remember = false) {
+export async function login(arg1, arg2 = false, arg3 = false) {
+  let password = arg1
+  let remember = arg2
+  let username = ''
+  if (typeof arg2 === 'string') {
+    username = arg1
+    password = arg2
+    remember = arg3
+  }
   const res = await fetch(`${API_BASE}/auth/login`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },

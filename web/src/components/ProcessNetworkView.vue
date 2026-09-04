@@ -491,11 +491,11 @@ onMounted(() => {
         <button
           v-if="currentSubTab === 'ports'"
           @click="showPortFinder = true"
-          class="flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium bg-neutral-100 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-300 border border-neutral-200 dark:border-neutral-700 hover:text-neutral-900 dark:hover:text-white transition-colors btn-interaction whitespace-nowrap"
-          title="打开可用端口探测推荐工具"
+          class="flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium bg-neutral-100 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-300 border border-neutral-200 dark:border-neutral-700 hover:text-neutral-900 dark:hover:text-white transition-colors btn-interaction whitespace-nowrap cursor-pointer"
+          title="打开端口探测推荐工具"
         >
           <Sparkles class="w-3.5 h-3.5 text-amber-500" />
-          <span>可用端口探测</span>
+          <span>端口探测</span>
         </button>
 
         <!-- Grouping Toggle (applicable to both tabs) -->

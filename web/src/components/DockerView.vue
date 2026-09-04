@@ -411,7 +411,7 @@ onUnmounted(() => {
           title="配置 Docker Compose 项目自动扫描根目录"
         >
           <FolderCog class="w-3.5 h-3.5 text-blue-500" />
-          <span>扫描目录设置</span>
+          <span>栈目录</span>
         </button>
 
         <!-- Port Finder Toggle -->
@@ -421,7 +421,7 @@ onUnmounted(() => {
           title="打开可用端口探测推荐工具，查找可用的最小空闲端口"
         >
           <Sparkles class="w-3.5 h-3.5 text-amber-500" />
-          <span>可用端口探测</span>
+          <span>端口探测</span>
         </button>
 
         <!-- Refresh Button -->
@@ -1106,11 +1106,8 @@ onUnmounted(() => {
                 </div>
                 <div>
                   <h3 class="text-base font-bold text-neutral-900 dark:text-white">
-                    Compose 项目扫描目录
+                    栈目录
                   </h3>
-                  <p class="text-xs text-neutral-400 mt-0.5">
-                    easyPanel 会自动遍历这些根目录以纳管所有已上线或未上线的 Compose 栈
-                  </p>
                 </div>
               </div>
               <button 
@@ -1142,19 +1139,6 @@ onUnmounted(() => {
               </button>
             </div>
 
-            <!-- Quick Presets -->
-            <div class="flex items-center gap-2 flex-wrap text-[11px] font-mono">
-              <span class="text-neutral-400">快捷添加:</span>
-              <button
-                v-for="preset in ['/home/docker', '/root/projects', '/opt/docker']"
-                :key="preset"
-                @click="addScanPath(preset)"
-                class="px-2 py-0.5 rounded bg-neutral-100 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-300 hover:bg-blue-500/10 hover:text-blue-600 transition-colors"
-              >
-                + {{ preset }}
-              </button>
-            </div>
-
             <!-- Paths List -->
             <div class="space-y-2 max-h-56 overflow-y-auto pr-1">
               <div 
@@ -1181,17 +1165,17 @@ onUnmounted(() => {
               <button
                 @click="scanPathsModal.visible = false"
                 :disabled="scanPathsModal.saving"
-                class="px-4 py-2 rounded-xl text-xs font-medium bg-neutral-100 hover:bg-neutral-200 dark:bg-neutral-800 dark:hover:bg-neutral-700 text-neutral-700 dark:text-neutral-300 transition-colors btn-interaction disabled:opacity-50"
+                class="px-4 py-2 rounded-xl text-xs font-medium bg-neutral-100 hover:bg-neutral-200 dark:bg-neutral-800 dark:hover:bg-neutral-700 text-neutral-700 dark:text-neutral-300 transition-colors btn-interaction disabled:opacity-50 cursor-pointer"
               >
                 取消
               </button>
               <button
                 @click="handleSaveScanPaths"
                 :disabled="scanPathsModal.saving"
-                class="flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-medium bg-blue-600 hover:bg-blue-700 text-white shadow-sm shadow-blue-600/30 transition-all btn-interaction disabled:opacity-50"
+                class="flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-medium bg-blue-600 hover:bg-blue-700 text-white shadow-sm shadow-blue-600/30 transition-all btn-interaction disabled:opacity-50 cursor-pointer"
               >
                 <RefreshCw v-if="scanPathsModal.saving" class="w-3.5 h-3.5 animate-spin" />
-                <span>{{ scanPathsModal.saving ? '保存中...' : '保存并重新扫描' }}</span>
+                <span>{{ scanPathsModal.saving ? '扫描中...' : '扫描' }}</span>
               </button>
             </div>
 
