@@ -16,7 +16,9 @@ import {
   Plus,
   Settings,
   Folder,
-  Package
+  Package,
+  LogOut,
+  ShieldCheck
 } from 'lucide-vue-next'
 import SettingsModal from './SettingsModal.vue'
 
@@ -36,10 +38,14 @@ const props = defineProps({
   isConnected: {
     type: Boolean,
     default: true
+  },
+  authStatus: {
+    type: Object,
+    default: () => ({ enabled: false, authenticated: true, username: 'admin' })
   }
 })
 
-const emit = defineEmits(['update:currentTab', 'toggleTheme', 'notify'])
+const emit = defineEmits(['update:currentTab', 'toggleTheme', 'notify', 'logout'])
 const isSettingsOpen = ref(false)
 
 const tabs = [
@@ -243,9 +249,19 @@ onUnmounted(() => {
         <button
           @click="isSettingsOpen = true"
           class="p-2 rounded-lg text-neutral-500 hover:text-neutral-900 dark:text-neutral-400 dark:hover:text-white hover:bg-neutral-100 dark:hover:bg-neutral-900 border border-neutral-200/60 dark:border-neutral-800/60 transition-all duration-150 btn-interaction cursor-pointer"
-          title="面板设置 (修改端口)"
+          title="面板设置 (网络端口 / 安全访问)"
         >
           <Settings class="w-4 h-4" />
+        </button>
+
+        <!-- Logout button -->
+        <button
+          v-if="authStatus?.enabled && authStatus?.authenticated"
+          @click="emit('logout')"
+          class="p-2 rounded-lg text-neutral-500 hover:text-rose-600 dark:text-neutral-400 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 border border-neutral-200/60 dark:border-neutral-800/60 transition-all duration-150 btn-interaction cursor-pointer"
+          title="退出登录"
+        >
+          <LogOut class="w-4 h-4" />
         </button>
       </div>
     </div>

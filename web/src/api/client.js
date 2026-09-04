@@ -1,13 +1,105 @@
 const API_BASE = '/api'
+const TOKEN_KEY = 'easypanel_token'
 
+// Auth Token Management
+export function getAuthToken() {
+  return localStorage.getItem(TOKEN_KEY) || ''
+}
+
+export function setAuthToken(token) {
+  if (token) {
+    localStorage.setItem(TOKEN_KEY, token)
+  } else {
+    localStorage.removeItem(TOKEN_KEY)
+  }
+}
+
+export function clearAuthToken() {
+  localStorage.removeItem(TOKEN_KEY)
+}
+
+// Unified API fetcher with token injection & 401 handling
+export async function apiFetch(url, options = {}) {
+  const token = getAuthToken()
+  const headers = { ...(options.headers || {}) }
+
+  if (token && !headers['Authorization']) {
+    headers['Authorization'] = `Bearer ${token}`
+  }
+
+  const res = await fetch(url, { ...options, headers })
+
+  if (res.status === 401) {
+    clearAuthToken()
+    window.dispatchEvent(new CustomEvent('easypanel_unauthorized'))
+  }
+
+  return res
+}
+
+// Auth APIs
+export async function fetchAuthStatus() {
+  const res = await apiFetch(`${API_BASE}/auth/status`)
+  if (!res.ok) throw new Error('获取认证状态失败')
+  return res.json()
+}
+
+export async function login(username, password, remember = false) {
+  const res = await fetch(`${API_BASE}/auth/login`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ username, password, remember })
+  })
+  const data = await res.json()
+  if (!res.ok) throw new Error(data.error || '登录失败')
+  if (data.token) {
+    setAuthToken(data.token)
+  }
+  return data
+}
+
+export async function logout() {
+  try {
+    await apiFetch(`${API_BASE}/auth/logout`, { method: 'POST' })
+  } catch (e) {}
+  clearAuthToken()
+}
+
+export async function updatePassword(oldPassword, newPassword) {
+  const res = await apiFetch(`${API_BASE}/auth/password`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ oldPassword, newPassword })
+  })
+  const data = await res.json()
+  if (!res.ok) throw new Error(data.error || '修改密码失败')
+  if (data.token) setAuthToken(data.token)
+  return data
+}
+
+export async function toggleAuth(enabled, password = '') {
+  const res = await apiFetch(`${API_BASE}/auth/toggle`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ enabled, password })
+  })
+  const data = await res.json()
+  if (!res.ok) throw new Error(data.error || '切换安全访问失败')
+  if (data.token) setAuthToken(data.token)
+  return data
+}
+
+// System APIs
 export async function fetchOverview() {
-  const res = await fetch(`${API_BASE}/system/overview`)
+  const res = await apiFetch(`${API_BASE}/system/overview`)
   if (!res.ok) throw new Error('Failed to fetch system overview')
   return res.json()
 }
 
 export function listenSystemStream(onData, onError) {
-  const evtSource = new EventSource(`${API_BASE}/system/stream`)
+  const token = getAuthToken()
+  const url = token ? `${API_BASE}/system/stream?token=${encodeURIComponent(token)}` : `${API_BASE}/system/stream`
+  const evtSource = new EventSource(url)
   evtSource.onmessage = (event) => {
     try {
       const data = JSON.parse(event.data)
@@ -23,13 +115,13 @@ export function listenSystemStream(onData, onError) {
 }
 
 export async function fetchPorts() {
-  const res = await fetch(`${API_BASE}/ports`)
+  const res = await apiFetch(`${API_BASE}/ports`)
   if (!res.ok) throw new Error('Failed to fetch ports')
   return res.json()
 }
 
 export async function findAvailablePort(start = 9000, end = 9100) {
-  const res = await fetch(`${API_BASE}/ports/find-available?start=${start}&end=${end}`)
+  const res = await apiFetch(`${API_BASE}/ports/find-available?start=${start}&end=${end}`)
   if (!res.ok) throw new Error('Failed to find available port')
   return res.json()
 }
@@ -37,14 +129,18 @@ export async function findAvailablePort(start = 9000, end = 9100) {
 export function getTerminalWsUrl(type = 'host', containerId = '') {
   const loc = window.location
   const protocol = loc.protocol === 'https:' ? 'wss:' : 'ws:'
+  const token = getAuthToken()
+  const qToken = token ? `token=${encodeURIComponent(token)}` : ''
+
   if (type === 'container') {
-    return `${protocol}//${loc.host}/api/docker/container/exec/ws?id=${containerId}`
+    const sep = qToken ? `&${qToken}` : ''
+    return `${protocol}//${loc.host}/api/docker/container/exec/ws?id=${containerId}${sep}`
   }
-  return `${protocol}//${loc.host}/api/terminal/ws`
+  return qToken ? `${protocol}//${loc.host}/api/terminal/ws?${qToken}` : `${protocol}//${loc.host}/api/terminal/ws`
 }
 
 export async function killProcess(pid, force = false) {
-  const res = await fetch(`${API_BASE}/process/kill`, {
+  const res = await apiFetch(`${API_BASE}/process/kill`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ pid: Number(pid), force })
@@ -55,25 +151,25 @@ export async function killProcess(pid, force = false) {
 }
 
 export async function fetchProcesses(sort = 'mem', limit = 100) {
-  const res = await fetch(`${API_BASE}/processes?sort=${sort}&limit=${limit}`)
+  const res = await apiFetch(`${API_BASE}/processes?sort=${sort}&limit=${limit}`)
   if (!res.ok) throw new Error('Failed to fetch processes')
   return res.json()
 }
 
 export async function fetchProcessInspect(pid) {
-  const res = await fetch(`${API_BASE}/process/inspect?pid=${pid}`)
+  const res = await apiFetch(`${API_BASE}/process/inspect?pid=${pid}`)
   if (!res.ok) throw new Error('Failed to inspect process')
   return res.json()
 }
 
 export async function fetchDockerOverview() {
-  const res = await fetch(`${API_BASE}/docker/overview`)
+  const res = await apiFetch(`${API_BASE}/docker/overview`)
   if (!res.ok) throw new Error('Failed to fetch Docker info')
   return res.json()
 }
 
 export async function containerAction(id, action) {
-  const res = await fetch(`${API_BASE}/docker/container/action`, {
+  const res = await apiFetch(`${API_BASE}/docker/container/action`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ id, action })
@@ -84,7 +180,7 @@ export async function containerAction(id, action) {
 }
 
 export async function stackAction(name, action) {
-  const res = await fetch(`${API_BASE}/docker/stack/action`, {
+  const res = await apiFetch(`${API_BASE}/docker/stack/action`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ name, action })
@@ -95,13 +191,13 @@ export async function stackAction(name, action) {
 }
 
 export async function fetchScanPaths() {
-  const res = await fetch(`${API_BASE}/docker/scan-paths`)
+  const res = await apiFetch(`${API_BASE}/docker/scan-paths`)
   if (!res.ok) throw new Error('Failed to fetch scan paths')
   return res.json()
 }
 
 export async function saveScanPaths(paths) {
-  const res = await fetch(`${API_BASE}/docker/scan-paths`, {
+  const res = await apiFetch(`${API_BASE}/docker/scan-paths`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ paths })
@@ -112,13 +208,17 @@ export async function saveScanPaths(paths) {
 }
 
 export async function fetchContainerLogs(id, tail = 150) {
-  const res = await fetch(`${API_BASE}/docker/container/logs?id=${id}&tail=${tail}`)
+  const res = await apiFetch(`${API_BASE}/docker/container/logs?id=${id}&tail=${tail}`)
   if (!res.ok) throw new Error('Failed to fetch container logs')
   return res.json()
 }
 
 export function streamContainerLogs(id, tail = 200, onLine, onError) {
-  const evtSource = new EventSource(`${API_BASE}/docker/container/logs?id=${id}&tail=${tail}&stream=true`)
+  const token = getAuthToken()
+  let url = `${API_BASE}/docker/container/logs?id=${id}&tail=${tail}&stream=true`
+  if (token) url += `&token=${encodeURIComponent(token)}`
+
+  const evtSource = new EventSource(url)
   evtSource.onmessage = (event) => {
     try {
       const data = JSON.parse(event.data)
@@ -160,19 +260,19 @@ export function formatUptime(seconds) {
 
 // Settings API
 export async function fetchSettings() {
-  const res = await fetch(`${API_BASE}/system/settings`)
+  const res = await apiFetch(`${API_BASE}/system/settings`)
   if (!res.ok) throw new Error('Failed to fetch settings')
   return res.json()
 }
 
 export async function checkPortAvailability(port) {
-  const res = await fetch(`${API_BASE}/system/settings/check-port?port=${port}`)
+  const res = await apiFetch(`${API_BASE}/system/settings/check-port?port=${port}`)
   if (!res.ok) throw new Error('Failed to check port')
   return res.json()
 }
 
 export async function updatePanelPort(port) {
-  const res = await fetch(`${API_BASE}/system/settings/port`, {
+  const res = await apiFetch(`${API_BASE}/system/settings/port`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ port: Number(port) })
@@ -184,14 +284,14 @@ export async function updatePanelPort(port) {
 
 // File Manager API
 export async function fetchFileList(path = '/') {
-  const res = await fetch(`${API_BASE}/files/list?path=${encodeURIComponent(path)}`)
+  const res = await apiFetch(`${API_BASE}/files/list?path=${encodeURIComponent(path)}`)
   const data = await res.json()
   if (!res.ok) throw new Error(data.error || 'Failed to fetch directory')
   return data
 }
 
 export async function readFileContent(path) {
-  const res = await fetch(`${API_BASE}/files/read?path=${encodeURIComponent(path)}`)
+  const res = await apiFetch(`${API_BASE}/files/read?path=${encodeURIComponent(path)}`)
   const data = await res.json()
   if (!res.ok) {
     const err = new Error(data.message || data.error || 'Failed to read file')
@@ -203,7 +303,7 @@ export async function readFileContent(path) {
 }
 
 export async function saveFileContent(path, content) {
-  const res = await fetch(`${API_BASE}/files/save`, {
+  const res = await apiFetch(`${API_BASE}/files/save`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ path, content })
@@ -214,7 +314,7 @@ export async function saveFileContent(path, content) {
 }
 
 export async function createFileItem(path, isDir = false) {
-  const res = await fetch(`${API_BASE}/files/create`, {
+  const res = await apiFetch(`${API_BASE}/files/create`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ path, isDir })
@@ -225,7 +325,7 @@ export async function createFileItem(path, isDir = false) {
 }
 
 export async function renameFileItem(oldPath, newPath) {
-  const res = await fetch(`${API_BASE}/files/rename`, {
+  const res = await apiFetch(`${API_BASE}/files/rename`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ oldPath, newPath })
@@ -236,7 +336,7 @@ export async function renameFileItem(oldPath, newPath) {
 }
 
 export async function deleteFileItems(paths) {
-  const res = await fetch(`${API_BASE}/files/delete`, {
+  const res = await apiFetch(`${API_BASE}/files/delete`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ paths: Array.isArray(paths) ? paths : [paths] })
@@ -247,7 +347,7 @@ export async function deleteFileItems(paths) {
 }
 
 export async function chmodFileItem(path, mode) {
-  const res = await fetch(`${API_BASE}/files/chmod`, {
+  const res = await apiFetch(`${API_BASE}/files/chmod`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ path, mode })
@@ -258,7 +358,7 @@ export async function chmodFileItem(path, mode) {
 }
 
 export async function chownFileItem(path, uid, gid) {
-  const res = await fetch(`${API_BASE}/files/chown`, {
+  const res = await apiFetch(`${API_BASE}/files/chown`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ path, uid: Number(uid), gid: Number(gid) })
@@ -272,7 +372,7 @@ export async function uploadFileItem(dir, file) {
   const formData = new FormData()
   formData.append('dir', dir)
   formData.append('file', file)
-  const res = await fetch(`${API_BASE}/files/upload`, {
+  const res = await apiFetch(`${API_BASE}/files/upload`, {
     method: 'POST',
     body: formData
   })
@@ -282,11 +382,14 @@ export async function uploadFileItem(dir, file) {
 }
 
 export function getRawFileUrl(path) {
-  return `${API_BASE}/files/raw?path=${encodeURIComponent(path)}`
+  const token = getAuthToken()
+  let url = `${API_BASE}/files/raw?path=${encodeURIComponent(path)}`
+  if (token) url += `&token=${encodeURIComponent(token)}`
+  return url
 }
 
 export async function inspectArchive(path) {
-  const res = await fetch(`${API_BASE}/files/archive/inspect?path=${encodeURIComponent(path)}`)
+  const res = await apiFetch(`${API_BASE}/files/archive/inspect?path=${encodeURIComponent(path)}`)
   const data = await res.json()
   if (!res.ok) throw new Error(data.error || 'Failed to inspect archive')
   return data
@@ -294,13 +397,13 @@ export async function inspectArchive(path) {
 
 // Docker Extended APIs
 export async function fetchDockerImages() {
-  const res = await fetch(`${API_BASE}/docker/images`)
+  const res = await apiFetch(`${API_BASE}/docker/images`)
   if (!res.ok) throw new Error('Failed to fetch Docker images')
   return res.json()
 }
 
 export async function deleteDockerImage(id, force = false) {
-  const res = await fetch(`${API_BASE}/docker/image?id=${encodeURIComponent(id)}&force=${force}`, {
+  const res = await apiFetch(`${API_BASE}/docker/image?id=${encodeURIComponent(id)}&force=${force}`, {
     method: 'DELETE'
   })
   const data = await res.json()
@@ -309,7 +412,7 @@ export async function deleteDockerImage(id, force = false) {
 }
 
 export async function pullDockerImage(image) {
-  const res = await fetch(`${API_BASE}/docker/image/pull`, {
+  const res = await apiFetch(`${API_BASE}/docker/image/pull`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ image })
@@ -320,7 +423,7 @@ export async function pullDockerImage(image) {
 }
 
 export async function pruneDockerImages(all = false) {
-  const res = await fetch(`${API_BASE}/docker/images/prune?all=${all}`, {
+  const res = await apiFetch(`${API_BASE}/docker/images/prune?all=${all}`, {
     method: 'POST'
   })
   const data = await res.json()
@@ -329,13 +432,13 @@ export async function pruneDockerImages(all = false) {
 }
 
 export async function fetchDockerVolumes() {
-  const res = await fetch(`${API_BASE}/docker/volumes`)
+  const res = await apiFetch(`${API_BASE}/docker/volumes`)
   if (!res.ok) throw new Error('Failed to fetch Docker volumes')
   return res.json()
 }
 
 export async function deleteDockerVolume(name, force = false) {
-  const res = await fetch(`${API_BASE}/docker/volume?name=${encodeURIComponent(name)}&force=${force}`, {
+  const res = await apiFetch(`${API_BASE}/docker/volume?name=${encodeURIComponent(name)}&force=${force}`, {
     method: 'DELETE'
   })
   const data = await res.json()
@@ -344,7 +447,7 @@ export async function deleteDockerVolume(name, force = false) {
 }
 
 export async function pruneDockerVolumes() {
-  const res = await fetch(`${API_BASE}/docker/volumes/prune`, {
+  const res = await apiFetch(`${API_BASE}/docker/volumes/prune`, {
     method: 'POST'
   })
   const data = await res.json()
@@ -353,13 +456,13 @@ export async function pruneDockerVolumes() {
 }
 
 export async function fetchDockerNetworks() {
-  const res = await fetch(`${API_BASE}/docker/networks`)
+  const res = await apiFetch(`${API_BASE}/docker/networks`)
   if (!res.ok) throw new Error('Failed to fetch Docker networks')
   return res.json()
 }
 
 export async function deleteDockerNetwork(id) {
-  const res = await fetch(`${API_BASE}/docker/network?id=${encodeURIComponent(id)}`, {
+  const res = await apiFetch(`${API_BASE}/docker/network?id=${encodeURIComponent(id)}`, {
     method: 'DELETE'
   })
   const data = await res.json()
@@ -368,7 +471,7 @@ export async function deleteDockerNetwork(id) {
 }
 
 export async function pruneDockerNetworks() {
-  const res = await fetch(`${API_BASE}/docker/networks/prune`, {
+  const res = await apiFetch(`${API_BASE}/docker/networks/prune`, {
     method: 'POST'
   })
   const data = await res.json()
@@ -377,13 +480,13 @@ export async function pruneDockerNetworks() {
 }
 
 export async function fetchDockerDiskUsage() {
-  const res = await fetch(`${API_BASE}/docker/disk-usage`)
+  const res = await apiFetch(`${API_BASE}/docker/disk-usage`)
   if (!res.ok) throw new Error('Failed to fetch Docker disk usage')
   return res.json()
 }
 
 export async function pruneDockerSystem(allImages = false, volumes = false) {
-  const res = await fetch(`${API_BASE}/docker/system/prune?all=${allImages}&volumes=${volumes}`, {
+  const res = await apiFetch(`${API_BASE}/docker/system/prune?all=${allImages}&volumes=${volumes}`, {
     method: 'POST'
   })
   const data = await res.json()
@@ -393,25 +496,25 @@ export async function pruneDockerSystem(allImages = false, volumes = false) {
 
 // DevEnv & Package Hub API
 export async function fetchDevEnvRuntimes() {
-  const res = await fetch(`${API_BASE}/devenv/runtimes`)
+  const res = await apiFetch(`${API_BASE}/devenv/runtimes`)
   if (!res.ok) throw new Error('Failed to fetch fast runtimes')
   return res.json()
 }
 
 export async function fetchDevEnvEcosystem(id) {
-  const res = await fetch(`${API_BASE}/devenv/ecosystem?id=${encodeURIComponent(id)}`)
+  const res = await apiFetch(`${API_BASE}/devenv/ecosystem?id=${encodeURIComponent(id)}`)
   if (!res.ok) throw new Error(`Failed to fetch ecosystem detail for ${id}`)
   return res.json()
 }
 
 export async function fetchDevEnvOverview() {
-  const res = await fetch(`${API_BASE}/devenv/overview`)
+  const res = await apiFetch(`${API_BASE}/devenv/overview`)
   if (!res.ok) throw new Error('Failed to fetch dev environment overview')
   return res.json()
 }
 
 export async function cleanDevEnvCaches(targets) {
-  const res = await fetch(`${API_BASE}/devenv/clean`, {
+  const res = await apiFetch(`${API_BASE}/devenv/clean`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ targets })
@@ -422,12 +525,30 @@ export async function cleanDevEnvCaches(targets) {
 }
 
 export async function removeDevEnvVersion(category, version) {
-  const res = await fetch(`${API_BASE}/devenv/version/remove`, {
+  const res = await apiFetch(`${API_BASE}/devenv/version/remove`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ category, version })
   })
   const data = await res.json()
   if (!res.ok) throw new Error(data.error || 'Failed to remove version')
+  return data
+}
+
+export async function fetchCachePackages(cacheId) {
+  const res = await apiFetch(`${API_BASE}/devenv/cache/packages?id=${encodeURIComponent(cacheId)}`)
+  const data = await res.json()
+  if (!res.ok) throw new Error(data.error || 'Failed to inspect cache packages')
+  return data
+}
+
+export async function deleteCachedPackage(cacheId, path) {
+  const res = await apiFetch(`${API_BASE}/devenv/cache/package/delete`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ cacheId, path })
+  })
+  const data = await res.json()
+  if (!res.ok) throw new Error(data.error || 'Failed to delete cached package')
   return data
 }

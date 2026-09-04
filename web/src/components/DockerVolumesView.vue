@@ -185,22 +185,16 @@ onMounted(() => {
 <template>
   <div class="space-y-4">
     
-    <!-- Controls Header -->
-    <div class="flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-3 bg-white dark:bg-neutral-900 p-4 rounded-xl border border-neutral-200 dark:border-neutral-800/80">
+    <!-- Controls Header (Borderless & Direct) -->
+    <div class="flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-3">
       
-      <!-- Stats summary -->
-      <div class="flex items-center gap-3">
-        <div class="flex items-center gap-2">
-          <Database class="w-4 h-4 text-neutral-500" />
-          <span class="text-sm font-bold text-neutral-900 dark:text-white">Docker 数据卷</span>
-        </div>
-        <div class="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-neutral-100 dark:bg-neutral-950 text-xs font-mono text-neutral-600 dark:text-neutral-400 border border-neutral-200/60 dark:border-neutral-800/60">
-          <span>总卷数: <strong class="text-neutral-900 dark:text-white">{{ volumes.length }}</strong></span>
-          <span v-if="totalSizeMB > 0" class="text-neutral-300 dark:text-neutral-700">|</span>
-          <span v-if="totalSizeMB > 0">已估空间: <strong class="text-indigo-600 dark:text-indigo-400">{{ (totalSizeMB / 1024).toFixed(2) }} GB</strong></span>
-          <span v-if="danglingCount > 0" class="text-neutral-300 dark:text-neutral-700">|</span>
-          <span v-if="danglingCount > 0">悬空: <strong class="text-amber-500">{{ danglingCount }}</strong></span>
-        </div>
+      <!-- Stats summary (Pill Capsule Only) -->
+      <div class="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-neutral-100 dark:bg-neutral-950 text-xs font-mono text-neutral-600 dark:text-neutral-400 border border-neutral-200/60 dark:border-neutral-800/60">
+        <span>总计: <strong class="text-neutral-900 dark:text-white">{{ volumes.length }}</strong></span>
+        <span v-if="totalSizeMB > 0" class="text-neutral-300 dark:text-neutral-700">|</span>
+        <span v-if="totalSizeMB > 0">已估空间: <strong class="text-indigo-600 dark:text-indigo-400">{{ (totalSizeMB / 1024).toFixed(2) }} GB</strong></span>
+        <span v-if="danglingCount > 0" class="text-neutral-300 dark:text-neutral-700">|</span>
+        <span v-if="danglingCount > 0">悬空: <strong class="text-amber-500">{{ danglingCount }}</strong></span>
       </div>
 
       <!-- Search Input -->

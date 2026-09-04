@@ -7,9 +7,11 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"os"
 	"strings"
 
 	"easypanel/internal/api"
+	"easypanel/internal/auth"
 	"easypanel/internal/config"
 	"easypanel/web"
 
@@ -18,11 +20,22 @@ import (
 
 func main() {
 	flagPort := flag.Int("port", 9999, "Web server port")
+	flagAuth := flag.String("auth", "", "Auth credentials in format username:password")
+	flagPassword := flag.String("password", "", "Admin password (username defaults to admin)")
 	host := flag.String("host", "0.0.0.0", "Web server bind address (0.0.0.0 for LAN access)")
 	mode := flag.String("mode", "release", "Gin mode (debug or release)")
 	flag.Parse()
 
+	// Environment variable fallback
+	if *flagAuth == "" {
+		*flagAuth = os.Getenv("EASYPANEL_AUTH")
+	}
+	if *flagPassword == "" {
+		*flagPassword = os.Getenv("EASYPANEL_PASSWORD")
+	}
+
 	actualPort := config.LoadConfig(*flagPort)
+	auth.Init(*flagAuth, *flagPassword)
 
 	if *mode == "release" {
 		gin.SetMode(gin.ReleaseMode)
@@ -49,6 +62,11 @@ func main() {
 	log.Printf("本机访问: http://127.0.0.1:%d", actualPort)
 	for _, ip := range ips {
 		log.Printf("局域网访问: http://%s:%d", ip, actualPort)
+	}
+	if auth.DefaultManager.IsEnabled() {
+		log.Printf("安全保护: 已开启 (管理员账号: %s)", auth.DefaultManager.GetUsername())
+	} else {
+		log.Printf("安全保护: 未开启 (如需保护请在设置中设置密码或启动参数指定 -password)")
 	}
 	log.Printf("==================================================")
 

@@ -11,8 +11,9 @@ import MatrixView from './components/MatrixView.vue'
 import TerminalSidebar from './components/TerminalSidebar.vue'
 import LogDrawer from './components/LogDrawer.vue'
 import ExecModal from './components/ExecModal.vue'
+import LoginModal from './components/LoginModal.vue'
 import Toast from './components/Toast.vue'
-import { listenSystemStream, fetchOverview } from './api/client'
+import { listenSystemStream, fetchOverview, fetchAuthStatus, logout } from './api/client'
 
 // Tabs
 const currentTab = ref('dashboard')
@@ -33,7 +34,6 @@ const currentTabComponent = computed(() => {
 const isTerminalOpen = ref(false)
 
 function initTerminalState() {
-  // Strictly default to false (hidden)
   isTerminalOpen.value = false
 }
 
@@ -73,6 +73,76 @@ function applyTheme() {
 const systemData = ref(null)
 const isConnected = ref(true)
 let cleanupStream = null
+
+// Auth State & Login Modal
+const authStatus = ref({
+  enabled: false,
+  authenticated: true,
+  username: 'admin'
+})
+const isLoginModalOpen = ref(false)
+
+async function checkAuth() {
+  try {
+    const res = await fetchAuthStatus()
+    authStatus.value = res
+    if (res.enabled && !res.authenticated) {
+      isLoginModalOpen.value = true
+      stopStream()
+    } else {
+      isLoginModalOpen.value = false
+      startStream()
+    }
+  } catch (err) {
+    console.error('Failed to check auth:', err)
+  }
+}
+
+function startStream() {
+  if (cleanupStream) return
+  cleanupStream = listenSystemStream(
+    (data) => {
+      systemData.value = data
+      isConnected.value = true
+    },
+    () => {
+      isConnected.value = false
+    }
+  )
+
+  fetchOverview().then(data => {
+    if (!systemData.value) systemData.value = data
+  }).catch(() => {})
+}
+
+function stopStream() {
+  if (cleanupStream) {
+    cleanupStream()
+    cleanupStream = null
+  }
+}
+
+function handleUnauthorized() {
+  authStatus.value.authenticated = false
+  isLoginModalOpen.value = true
+  stopStream()
+}
+
+function handleLoginSuccess(res) {
+  isLoginModalOpen.value = false
+  authStatus.value.authenticated = true
+  if (res.username) authStatus.value.username = res.username
+  startStream()
+  showNotification({ message: '验证通过，已进入控制台', type: 'success' })
+}
+
+async function handleLogout() {
+  await logout()
+  authStatus.value.authenticated = false
+  stopStream()
+  isLoginModalOpen.value = true
+  showNotification({ message: '已安全退出登录', type: 'info' })
+}
 
 // Toasts
 const toasts = ref([])
@@ -118,14 +188,14 @@ function closeExec() {
 
 // Global Hotkeys
 function handleKeydown(e) {
-  // If user is typing in an input or inside modal, ignore
-  if (['INPUT', 'TEXTAREA'].includes(document.activeElement?.tagName) || isExecOpen.value) return
+  if (['INPUT', 'TEXTAREA'].includes(document.activeElement?.tagName) || isExecOpen.value || isLoginModalOpen.value) return
 
   if (e.key === '1') currentTab.value = 'dashboard'
   if (e.key === '2') currentTab.value = 'process-network'
   if (e.key === '3') currentTab.value = 'docker'
-  if (e.key === '4') currentTab.value = 'files'
-  if (e.key === '5') currentTab.value = 'matrix'
+  if (e.key === '4') currentTab.value = 'devenv'
+  if (e.key === '5') currentTab.value = 'files'
+  if (e.key === '6') currentTab.value = 'matrix'
   if (e.key === '`' || e.key === '~') {
     e.preventDefault()
     toggleTerminal()
@@ -136,27 +206,15 @@ onMounted(() => {
   initTheme()
   initTerminalState()
   window.addEventListener('keydown', handleKeydown)
+  window.addEventListener('easypanel_unauthorized', handleUnauthorized)
 
-  // Start live system stream
-  cleanupStream = listenSystemStream(
-    (data) => {
-      systemData.value = data
-      isConnected.value = true
-    },
-    (err) => {
-      isConnected.value = false
-    }
-  )
-
-  // Initial fetch fallback
-  fetchOverview().then(data => {
-    if (!systemData.value) systemData.value = data
-  }).catch(() => {})
+  checkAuth()
 })
 
 onUnmounted(() => {
-  if (cleanupStream) cleanupStream()
+  stopStream()
   window.removeEventListener('keydown', handleKeydown)
+  window.removeEventListener('easypanel_unauthorized', handleUnauthorized)
 })
 </script>
 
@@ -164,7 +222,7 @@ onUnmounted(() => {
   <!-- Full Screen Left-Right Split Container -->
   <div class="h-screen w-screen overflow-hidden flex flex-row bg-neutral-50 dark:bg-neutral-950 text-neutral-900 dark:text-neutral-100 font-sans transition-colors duration-200">
     
-    <!-- LEFT PANE: Full-Height Terminal Sidebar (Smooth in-flow width transition) -->
+    <!-- LEFT PANE: Full-Height Terminal Sidebar -->
     <TerminalSidebar 
       :isOpen="isTerminalOpen"
       @update:isOpen="(v) => isTerminalOpen = v"
@@ -190,7 +248,7 @@ onUnmounted(() => {
       </button>
     </Transition>
 
-    <!-- RIGHT PANE: Entire Panel Interface (Navbar + Scrollable Main Content + Footer) -->
+    <!-- RIGHT PANE: Entire Panel Interface -->
     <div class="flex-1 flex flex-col h-full overflow-hidden min-w-0 transition-all duration-300 ease-in-out">
       
       <!-- Navbar at the top of the right pane -->
@@ -199,14 +257,15 @@ onUnmounted(() => {
         :systemData="systemData"
         :isDarkMode="isDarkMode"
         :isConnected="isConnected"
+        :authStatus="authStatus"
         @toggleTheme="toggleTheme"
         @notify="showNotification"
+        @logout="handleLogout"
       />
 
       <!-- Scrollable Main Content Area -->
       <main class="flex-1 overflow-y-auto px-4 sm:px-6 lg:px-8 py-6">
         <div class="max-w-7xl mx-auto w-full">
-          <!-- Tab Content Transition with KeepAlive to preserve editor & view state -->
           <Transition
             mode="out-in"
             enter-active-class="transition-opacity duration-150 ease-out"
@@ -234,11 +293,18 @@ onUnmounted(() => {
       <footer class="border-t border-neutral-200 dark:border-neutral-800/80 py-3.5 text-center text-xs text-neutral-400 font-mono flex-shrink-0 bg-white/50 dark:bg-neutral-950/50">
         <div class="max-w-7xl mx-auto px-4 flex flex-col sm:flex-row items-center justify-between gap-2">
           <span>EasyPanel · 极简轻量运维面板</span>
-          <span class="text-[11px] text-neutral-400">快捷键: 1 概览 · 2 进程与端口 · 3 Docker · 4 文件管理 · 5 服务器矩阵 · ` 终端</span>
+          <span class="text-[11px] text-neutral-400">快捷键: 1 硬件概览 · 2 进程与端口 · 3 Docker · 4 环境与包体 · 5 文件管理 · 6 服务器矩阵 · ` 终端</span>
         </div>
       </footer>
 
     </div>
+
+    <!-- Login Modal -->
+    <LoginModal 
+      :visible="isLoginModalOpen"
+      :defaultUsername="authStatus.username"
+      @success="handleLoginSuccess"
+    />
 
     <!-- Global Floating Drawers & Modals -->
     <LogDrawer 

@@ -8,9 +8,9 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 )
 
@@ -68,6 +68,28 @@ type EcosystemDetail struct {
 	Caches      []CacheItem `json:"caches"`
 }
 
+type CachedPackageItem struct {
+	Name      string   `json:"name"`      // Package/Module name, e.g. "github.com/gin-gonic/gin"
+	Version   string   `json:"version"`   // e.g. "v1.9.1"
+	Size      int64    `json:"size"`      // bytes
+	SizeMB    float64  `json:"sizeMb"`    // MB
+	Path      string   `json:"path"`      // primary path
+	Paths     []string `json:"paths"`     // all paths if merged
+	Copies    int      `json:"copies"`    // copies/instances count
+	ModTime   string   `json:"modTime"`   // last modified
+	Removable bool     `json:"removable"` // can be deleted individually
+}
+
+type CacheInspectionResult struct {
+	CacheID    string              `json:"cacheId"`
+	CacheName  string              `json:"cacheName"`
+	Category   string              `json:"category"`
+	Path       string              `json:"path"`
+	TotalCount int                 `json:"totalCount"`
+	TotalSize  int64               `json:"totalSize"`
+	Packages   []CachedPackageItem `json:"packages"`
+}
+
 type DevEnvOverview struct {
 	Environments     []RuntimeEnv `json:"environments"`
 	Caches           []CacheItem  `json:"caches"`
@@ -117,7 +139,6 @@ func (m *DevEnvManager) GetFastRuntimes() []RuntimeSummary {
 	}
 
 	// 2. Python
-	pyCmd := "python3"
 	if pyPath, err := exec.LookPath("python3"); err == nil {
 		ver := strings.TrimPrefix(runCmdFast("python3", "--version"), "Python ")
 		list = append(list, RuntimeSummary{
@@ -128,7 +149,6 @@ func (m *DevEnvManager) GetFastRuntimes() []RuntimeSummary {
 			BinPath:     pyPath,
 		})
 	} else if pyPath, err := exec.LookPath("python"); err == nil {
-		pyCmd = "python"
 		ver := strings.TrimPrefix(runCmdFast("python", "--version"), "Python ")
 		list = append(list, RuntimeSummary{
 			ID:          "python",
@@ -137,16 +157,7 @@ func (m *DevEnvManager) GetFastRuntimes() []RuntimeSummary {
 			MainVersion: ver,
 			BinPath:     pyPath,
 		})
-	} else if _, err := exec.LookPath("uv"); err == nil {
-		list = append(list, RuntimeSummary{
-			ID:          "python",
-			Name:        "Python (uv)",
-			Installed:   true,
-			MainVersion: "uv 托管",
-			BinPath:     "",
-		})
 	}
-	_ = pyCmd
 
 	// 3. Go
 	if goPath, err := exec.LookPath("go"); err == nil {
@@ -218,100 +229,590 @@ func (m *DevEnvManager) GetOverview() (*DevEnvOverview, error) {
 		Caches:       make([]CacheItem, 0),
 	}
 
-	var wg sync.WaitGroup
-	var mu sync.Mutex
-
-	var nodeEnv, pyEnv, goEnv, rustEnv RuntimeEnv
-	var caches []CacheItem
-
-	// 1. Scan Node.js
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
-		env, cList := m.scanNodejs()
-		mu.Lock()
-		nodeEnv = env
-		caches = append(caches, cList...)
-		mu.Unlock()
-	}()
-
-	// 2. Scan Python
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
-		env, cList := m.scanPython()
-		mu.Lock()
-		pyEnv = env
-		caches = append(caches, cList...)
-		mu.Unlock()
-	}()
-
-	// 3. Scan Go
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
-		env, cList := m.scanGolang()
-		mu.Lock()
-		goEnv = env
-		caches = append(caches, cList...)
-		mu.Unlock()
-	}()
-
-	// 4. Scan Rust
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
-		env, cList := m.scanRust()
-		mu.Lock()
-		rustEnv = env
-		caches = append(caches, cList...)
-		mu.Unlock()
-	}()
-
-	wg.Wait()
-
-	rawEnvs := []RuntimeEnv{nodeEnv, pyEnv, goEnv, rustEnv}
-	detected := 0
-	var totalCache int64
-	var totalReclaim int64
-
-	var activeEnvs []RuntimeEnv
-
-	for i := range rawEnvs {
-		var envCache int64
-		for _, c := range caches {
-			if c.Category == rawEnvs[i].ID {
-				envCache += c.Size
+	rawIds := []string{"nodejs", "python", "golang", "rust"}
+	for _, id := range rawIds {
+		detail, err := m.GetEcosystemDetail(id)
+		if err == nil && (detail.Environment.Installed || detail.Environment.CacheSize > 0) {
+			overview.Environments = append(overview.Environments, detail.Environment)
+			overview.Caches = append(overview.Caches, detail.Caches...)
+			overview.TotalCacheSize += detail.Environment.CacheSize
+			for _, c := range detail.Caches {
+				if c.Reclaimable {
+					overview.TotalReclaimable += c.Size
+				}
 			}
 		}
-		rawEnvs[i].CacheSize = envCache
-		rawEnvs[i].CacheSizeMB = float64(envCache) / (1024 * 1024)
-
-		if rawEnvs[i].Installed || envCache > 0 || len(rawEnvs[i].Versions) > 0 {
-			detected++
-			activeEnvs = append(activeEnvs, rawEnvs[i])
-		}
 	}
 
-	for _, c := range caches {
-		totalCache += c.Size
-		if c.Reclaimable {
-			totalReclaim += c.Size
-		}
-	}
-
-	overview.Environments = activeEnvs
-	overview.Caches = caches
-	overview.TotalCacheSize = totalCache
-	overview.TotalCacheSizeMB = float64(totalCache) / (1024 * 1024)
-	overview.TotalReclaimable = totalReclaim
-	overview.TotalReclaimMB = float64(totalReclaim) / (1024 * 1024)
-	overview.DetectedCount = detected
-
+	overview.TotalCacheSizeMB = float64(overview.TotalCacheSize) / (1024 * 1024)
+	overview.TotalReclaimMB = float64(overview.TotalReclaimable) / (1024 * 1024)
+	overview.DetectedCount = len(overview.Environments)
 	return overview, nil
 }
 
-// Scan Node.js ecosystem
+// InspectCachePackages scans and returns individual cached packages inside a specific cache directory
+func (m *DevEnvManager) InspectCachePackages(cacheID string) (*CacheInspectionResult, error) {
+	result := &CacheInspectionResult{
+		CacheID:  cacheID,
+		Packages: make([]CachedPackageItem, 0),
+	}
+
+	switch cacheID {
+	case "go_mod_cache":
+		result.CacheName = "GOPATH 模块缓存"
+		result.Category = "golang"
+		result.Path = filepath.Join(m.userHome, "go", "pkg", "mod")
+		result.Packages = m.inspectGoModPackages()
+
+	case "go_build_cache":
+		result.CacheName = "GOCACHE 构建缓存"
+		result.Category = "golang"
+		result.Path = filepath.Join(m.userHome, ".cache", "go-build")
+		result.Packages = m.inspectDirectoryFiles(result.Path, 50)
+
+	case "pip_cache":
+		result.CacheName = "pip 缓存"
+		result.Category = "python"
+		result.Path = filepath.Join(m.userHome, ".cache", "pip")
+		result.Packages = m.inspectPipWheels()
+
+	case "uv_cache":
+		result.CacheName = "uv 缓存"
+		result.Category = "python"
+		result.Path = filepath.Join(m.userHome, ".cache", "uv")
+		result.Packages = m.inspectUvPackages()
+
+	case "npm_cache":
+		result.CacheName = "npm 缓存"
+		result.Category = "nodejs"
+		result.Path = filepath.Join(m.userHome, ".npm")
+		result.Packages = m.inspectNpmCache()
+
+	case "pnpm_store":
+		result.CacheName = "pnpm Store"
+		result.Category = "nodejs"
+		result.Path = filepath.Join(m.userHome, ".local", "share", "pnpm", "store")
+		result.Packages = m.inspectDirectoryFiles(result.Path, 50)
+
+	case "cargo_registry_cache":
+		result.CacheName = "Cargo Registry 缓存"
+		result.Category = "rust"
+		result.Path = filepath.Join(m.userHome, ".cargo", "registry", "cache")
+		result.Packages = m.inspectCargoCrates()
+
+	case "cargo_git_cache":
+		result.CacheName = "Cargo Git 缓存"
+		result.Category = "rust"
+		result.Path = filepath.Join(m.userHome, ".cargo", "git", "checkouts")
+		result.Packages = m.inspectDirectoryDirs(result.Path, 50)
+
+	default:
+		return nil, fmt.Errorf("不支持深度透视该缓存目录: %s", cacheID)
+	}
+
+	// Merge same-named packages (deduplicate copies/versions)
+	result.Packages = mergePackageItems(result.Packages)
+
+	var total int64
+	for _, p := range result.Packages {
+		total += p.Size
+	}
+	result.TotalCount = len(result.Packages)
+	result.TotalSize = total
+
+	return result, nil
+}
+
+// mergePackageItems groups same-named package items and aggregates their sizes and versions
+func mergePackageItems(raw []CachedPackageItem) []CachedPackageItem {
+	grouped := make(map[string]*CachedPackageItem)
+	order := make([]string, 0)
+	versionMap := make(map[string]map[string]bool)
+
+	for _, item := range raw {
+		if item.Name == "" {
+			continue
+		}
+		if existing, ok := grouped[item.Name]; ok {
+			existing.Size += item.Size
+			existing.Paths = append(existing.Paths, item.Path)
+			existing.Copies++
+			if item.Version != "" && item.Version != "-" {
+				versionMap[item.Name][item.Version] = true
+			}
+		} else {
+			clone := item
+			clone.Paths = []string{item.Path}
+			clone.Copies = 1
+			grouped[item.Name] = &clone
+			order = append(order, item.Name)
+			versionMap[item.Name] = make(map[string]bool)
+			if item.Version != "" && item.Version != "-" {
+				versionMap[item.Name][item.Version] = true
+			}
+		}
+	}
+
+	var result []CachedPackageItem
+	for _, name := range order {
+		item := grouped[name]
+		item.SizeMB = float64(item.Size) / (1024 * 1024)
+
+		// Aggregate versions
+		vers := make([]string, 0, len(versionMap[name]))
+		for v := range versionMap[name] {
+			vers = append(vers, v)
+		}
+		sort.Strings(vers)
+		if len(vers) > 0 {
+			if len(vers) == 1 {
+				if item.Copies > 1 {
+					item.Version = fmt.Sprintf("%s (%d 副本)", vers[0], item.Copies)
+				} else {
+					item.Version = vers[0]
+				}
+			} else {
+				item.Version = fmt.Sprintf("%s (%d 版本)", strings.Join(vers, ", "), len(vers))
+			}
+		} else if item.Copies > 1 {
+			item.Version = fmt.Sprintf("%d 副本", item.Copies)
+		}
+
+		result = append(result, *item)
+	}
+
+	sort.Slice(result, func(i, j int) bool {
+		return result[i].Size > result[j].Size
+	})
+
+	return result
+}
+
+// DeleteCachedPackage safely removes a single cached package directory or file (or comma-separated list of paths)
+func (m *DevEnvManager) DeleteCachedPackage(cacheID, rawPaths string) error {
+	paths := strings.Split(rawPaths, ",")
+	validRoots := []string{
+		filepath.Join(m.userHome, "go", "pkg", "mod"),
+		filepath.Join(m.userHome, ".cache"),
+		filepath.Join(m.userHome, ".npm"),
+		filepath.Join(m.userHome, ".local", "share", "pnpm"),
+		filepath.Join(m.userHome, ".cargo"),
+	}
+
+	for _, p := range paths {
+		targetPath := filepath.Clean(strings.TrimSpace(p))
+		if targetPath == "" || targetPath == "/" || targetPath == "." || strings.Contains(targetPath, "..") {
+			continue
+		}
+
+		isSafe := false
+		for _, root := range validRoots {
+			if strings.HasPrefix(targetPath, root) && len(targetPath) > len(root) {
+				isSafe = true
+				break
+			}
+		}
+		if !isSafe {
+			return fmt.Errorf("禁止删除白名单范围之外的系统目录: %s", targetPath)
+		}
+
+		// If go mod package (which are often read-only), chmod first before remove
+		if strings.Contains(targetPath, filepath.Join("go", "pkg", "mod")) {
+			_ = exec.Command("chmod", "-R", "u+w", targetPath).Run()
+		}
+
+		if err := os.RemoveAll(targetPath); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+// Concrete inspectors
+
+func (m *DevEnvManager) inspectGoModPackages() []CachedPackageItem {
+	var list []CachedPackageItem
+	modRoot := filepath.Join(m.userHome, "go", "pkg", "mod")
+
+	// Walk up to find downloaded module roots with @version
+	_ = filepath.WalkDir(modRoot, func(path string, d os.DirEntry, err error) error {
+		if err != nil || !d.IsDir() {
+			return nil
+		}
+		if path == modRoot || strings.Contains(path, "cache/download") {
+			return nil
+		}
+
+		// A module directory usually ends with @version, e.g. github.com/gin-gonic/gin@v1.9.1
+		if strings.Contains(d.Name(), "@") {
+			parts := strings.Split(d.Name(), "@")
+			rel, _ := filepath.Rel(modRoot, filepath.Dir(path))
+			pkgName := filepath.Join(rel, parts[0])
+			version := parts[1]
+
+			sz, _ := fastDirSize(path)
+			info, _ := d.Info()
+			modTime := ""
+			if info != nil {
+				modTime = info.ModTime().Format("2006-01-02 15:04")
+			}
+
+			list = append(list, CachedPackageItem{
+				Name:      pkgName,
+				Version:   version,
+				Size:      sz,
+				SizeMB:    float64(sz) / (1024 * 1024),
+				Path:      path,
+				ModTime:   modTime,
+				Removable: true,
+			})
+			return filepath.SkipDir
+		}
+		return nil
+	})
+
+	return list
+}
+
+func (m *DevEnvManager) inspectPipWheels() []CachedPackageItem {
+	var list []CachedPackageItem
+	pipWheels := filepath.Join(m.userHome, ".cache", "pip", "wheels")
+	if _, err := os.Stat(pipWheels); err != nil {
+		return list
+	}
+
+	_ = filepath.WalkDir(pipWheels, func(path string, d os.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return nil
+		}
+		if strings.HasSuffix(d.Name(), ".whl") {
+			info, _ := d.Info()
+			sz := int64(0)
+			modTime := ""
+			if info != nil {
+				sz = info.Size()
+				modTime = info.ModTime().Format("2006-01-02 15:04")
+			}
+
+			// parse wheel filename: {distribution}-{version}(-{build tag})?-{python tag}-{abi tag}-{platform tag}.whl
+			nameParts := strings.Split(d.Name(), "-")
+			pkgName := nameParts[0]
+			version := ""
+			if len(nameParts) > 1 {
+				version = nameParts[1]
+			}
+
+			list = append(list, CachedPackageItem{
+				Name:      pkgName,
+				Version:   version,
+				Size:      sz,
+				SizeMB:    float64(sz) / (1024 * 1024),
+				Path:      path,
+				ModTime:   modTime,
+				Removable: true,
+			})
+		}
+		return nil
+	})
+
+	return list
+}
+
+func (m *DevEnvManager) inspectUvPackages() []CachedPackageItem {
+	var list []CachedPackageItem
+	seenPaths := make(map[string]bool)
+
+	// 1. Scan archive-v0 unpacked packages
+	uvArchive := filepath.Join(m.userHome, ".cache", "uv", "archive-v0")
+	if entries, err := os.ReadDir(uvArchive); err == nil {
+		for _, e := range entries {
+			if e.IsDir() {
+				dirPath := filepath.Join(uvArchive, e.Name())
+				sz, _ := fastDirSize(dirPath)
+				info, _ := e.Info()
+				modTime := ""
+				if info != nil {
+					modTime = info.ModTime().Format("2006-01-02 15:04")
+				}
+
+				pkgName := ""
+				pkgVer := ""
+
+				// 1. Recursively find *.dist-info inside dirPath
+				_ = filepath.WalkDir(dirPath, func(subPath string, sd os.DirEntry, sErr error) error {
+					if sErr != nil {
+						return nil
+					}
+					if sd.IsDir() && strings.HasSuffix(sd.Name(), ".dist-info") {
+						base := strings.TrimSuffix(sd.Name(), ".dist-info")
+						parts := strings.Split(base, "-")
+						pkgName = parts[0]
+						if len(parts) > 1 {
+							pkgVer = parts[1]
+						}
+						return filepath.SkipAll
+					}
+					return nil
+				})
+
+				// 2. If no dist-info, check bin/ folder for main CLI entrypoint
+				if pkgName == "" {
+					binDir := filepath.Join(dirPath, "bin")
+					if binEntries, err := os.ReadDir(binDir); err == nil {
+						for _, be := range binEntries {
+							if !be.IsDir() && !strings.HasPrefix(be.Name(), ".") && !strings.HasSuffix(be.Name(), ".bat") {
+								pkgName = be.Name()
+								break
+							}
+						}
+					}
+				}
+
+				// 3. Fallback: check top-level module folders
+				if pkgName == "" {
+					if subEntries, err := os.ReadDir(dirPath); err == nil {
+						for _, s := range subEntries {
+							if s.IsDir() && !strings.HasPrefix(s.Name(), ".") && s.Name() != "bin" && s.Name() != "lib" && s.Name() != "include" {
+								pkgName = s.Name()
+								break
+							}
+						}
+					}
+				}
+
+				if pkgName != "" && pkgName != "bin" && pkgName != "lib" {
+					seenPaths[dirPath] = true
+					list = append(list, CachedPackageItem{
+						Name:      pkgName,
+						Version:   pkgVer,
+						Size:      sz,
+						SizeMB:    float64(sz) / (1024 * 1024),
+						Path:      dirPath,
+						ModTime:   modTime,
+						Removable: true,
+					})
+				}
+			}
+		}
+	}
+
+	// 2. Scan built wheels / wheels
+	for _, sub := range []string{"wheels-v1", "built-wheels-v0", "wheels"} {
+		wDir := filepath.Join(m.userHome, ".cache", "uv", sub)
+		_ = filepath.WalkDir(wDir, func(path string, d os.DirEntry, err error) error {
+			if err != nil || d.IsDir() {
+				return nil
+			}
+			if strings.HasSuffix(d.Name(), ".whl") && !seenPaths[path] {
+				seenPaths[path] = true
+				parts := strings.Split(d.Name(), "-")
+				pkgName := parts[0]
+				pkgVer := ""
+				if len(parts) > 1 {
+					pkgVer = parts[1]
+				}
+				info, _ := d.Info()
+				sz := int64(0)
+				modTime := ""
+				if info != nil {
+					sz = info.Size()
+					modTime = info.ModTime().Format("2006-01-02 15:04")
+				}
+				list = append(list, CachedPackageItem{
+					Name:      pkgName,
+					Version:   pkgVer,
+					Size:      sz,
+					SizeMB:    float64(sz) / (1024 * 1024),
+					Path:      path,
+					ModTime:   modTime,
+					Removable: true,
+				})
+			}
+			return nil
+		})
+	}
+
+	return list
+}
+
+func (m *DevEnvManager) inspectCargoCrates() []CachedPackageItem {
+	var list []CachedPackageItem
+	cargoCache := filepath.Join(m.userHome, ".cargo", "registry", "cache")
+
+	_ = filepath.WalkDir(cargoCache, func(path string, d os.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return nil
+		}
+		if strings.HasSuffix(d.Name(), ".crate") {
+			info, _ := d.Info()
+			sz := int64(0)
+			modTime := ""
+			if info != nil {
+				sz = info.Size()
+				modTime = info.ModTime().Format("2006-01-02 15:04")
+			}
+
+			raw := strings.TrimSuffix(d.Name(), ".crate")
+			idx := strings.LastIndex(raw, "-")
+			pkgName := raw
+			ver := ""
+			if idx > 0 {
+				pkgName = raw[:idx]
+				ver = raw[idx+1:]
+			}
+
+			list = append(list, CachedPackageItem{
+				Name:      pkgName,
+				Version:   ver,
+				Size:      sz,
+				SizeMB:    float64(sz) / (1024 * 1024),
+				Path:      path,
+				ModTime:   modTime,
+				Removable: true,
+			})
+		}
+		return nil
+	})
+
+	return list
+}
+
+func (m *DevEnvManager) inspectNpmCache() []CachedPackageItem {
+	var list []CachedPackageItem
+	npxDir := filepath.Join(m.userHome, ".npm", "_npx")
+	if entries, err := os.ReadDir(npxDir); err == nil {
+		for _, e := range entries {
+			if e.IsDir() {
+				p := filepath.Join(npxDir, e.Name())
+				sz, _ := fastDirSize(p)
+				info, _ := e.Info()
+				modTime := ""
+				if info != nil {
+					modTime = info.ModTime().Format("2006-01-02 15:04")
+				}
+
+				// Extract human-readable package name from package.json inside npx dir
+				pkgName := ""
+				pkgVer := ""
+				pkgJsonPath := filepath.Join(p, "package.json")
+				if data, err := os.ReadFile(pkgJsonPath); err == nil {
+					var pj struct {
+						Name         string            `json:"name"`
+						Version      string            `json:"version"`
+						Dependencies map[string]string `json:"dependencies"`
+					}
+					if err := json.Unmarshal(data, &pj); err == nil {
+						if len(pj.Dependencies) > 0 {
+							for depName, depVer := range pj.Dependencies {
+								pkgName = depName
+								pkgVer = depVer
+								break
+							}
+						} else if pj.Name != "" {
+							pkgName = pj.Name
+							pkgVer = pj.Version
+						}
+					}
+				}
+
+				if pkgName == "" {
+					// Check node_modules inside
+					nmDir := filepath.Join(p, "node_modules")
+					if nmEntries, err := os.ReadDir(nmDir); err == nil {
+						for _, n := range nmEntries {
+							if n.IsDir() && !strings.HasPrefix(n.Name(), ".") {
+								pkgName = n.Name()
+								break
+							}
+						}
+					}
+				}
+
+				if pkgName == "" {
+					pkgName = "npx-tool"
+				}
+
+				list = append(list, CachedPackageItem{
+					Name:      pkgName,
+					Version:   pkgVer,
+					Size:      sz,
+					SizeMB:    float64(sz) / (1024 * 1024),
+					Path:      p,
+					ModTime:   modTime,
+					Removable: true,
+				})
+			}
+		}
+	}
+	return list
+}
+
+func (m *DevEnvManager) inspectDirectoryFiles(root string, limit int) []CachedPackageItem {
+	var list []CachedPackageItem
+	if _, err := os.Stat(root); err != nil {
+		return list
+	}
+
+	count := 0
+	_ = filepath.WalkDir(root, func(path string, d os.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return nil
+		}
+		info, _ := d.Info()
+		if info != nil && info.Size() > 1024*100 { // > 100KB
+			rel, _ := filepath.Rel(root, path)
+			list = append(list, CachedPackageItem{
+				Name:      rel,
+				Version:   "-",
+				Size:      info.Size(),
+				SizeMB:    float64(info.Size()) / (1024 * 1024),
+				Path:      path,
+				ModTime:   info.ModTime().Format("2006-01-02 15:04"),
+				Removable: true,
+			})
+			count++
+			if count >= limit {
+				return filepath.SkipAll
+			}
+		}
+		return nil
+	})
+	return list
+}
+
+func (m *DevEnvManager) inspectDirectoryDirs(root string, limit int) []CachedPackageItem {
+	var list []CachedPackageItem
+	entries, err := os.ReadDir(root)
+	if err != nil {
+		return list
+	}
+
+	for _, e := range entries {
+		if e.IsDir() {
+			p := filepath.Join(root, e.Name())
+			sz, _ := fastDirSize(p)
+			info, _ := e.Info()
+			modTime := ""
+			if info != nil {
+				modTime = info.ModTime().Format("2006-01-02 15:04")
+			}
+			list = append(list, CachedPackageItem{
+				Name:      e.Name(),
+				Version:   "Git Clone",
+				Size:      sz,
+				SizeMB:    float64(sz) / (1024 * 1024),
+				Path:      p,
+				ModTime:   modTime,
+				Removable: true,
+			})
+		}
+	}
+	return list
+}
+
+// Scan ecosystems (Node.js, Python, Go, Rust)
+
 func (m *DevEnvManager) scanNodejs() (RuntimeEnv, []CacheItem) {
 	env := RuntimeEnv{
 		ID:         "nodejs",
@@ -378,7 +879,6 @@ func (m *DevEnvManager) scanNodejs() (RuntimeEnv, []CacheItem) {
 	}
 
 	// Caches:
-	// 1. npm cache (~/.npm)
 	npmCachePath := filepath.Join(m.userHome, ".npm")
 	if sz, exists := fastDirSize(npmCachePath); exists {
 		caches = append(caches, CacheItem{
@@ -394,7 +894,6 @@ func (m *DevEnvManager) scanNodejs() (RuntimeEnv, []CacheItem) {
 		})
 	}
 
-	// 2. pnpm store (~/.local/share/pnpm/store)
 	pnpmStorePath := filepath.Join(m.userHome, ".local", "share", "pnpm", "store")
 	if sz, exists := fastDirSize(pnpmStorePath); exists {
 		caches = append(caches, CacheItem{
@@ -405,13 +904,11 @@ func (m *DevEnvManager) scanNodejs() (RuntimeEnv, []CacheItem) {
 			Exists:      true,
 			Size:        sz,
 			SizeMB:      float64(sz) / (1024 * 1024),
-			Description: "pnpm 内容寻址全局存储池（Store），用于跨项目去重共享包体",
 			CleanCmd:    "pnpm store prune",
 			Reclaimable: true,
 		})
 	}
 
-	// 3. yarn cache (~/.cache/yarn)
 	yarnCachePath := filepath.Join(m.userHome, ".cache", "yarn")
 	if sz, exists := fastDirSize(yarnCachePath); exists {
 		caches = append(caches, CacheItem{
@@ -422,7 +919,6 @@ func (m *DevEnvManager) scanNodejs() (RuntimeEnv, []CacheItem) {
 			Exists:      true,
 			Size:        sz,
 			SizeMB:      float64(sz) / (1024 * 1024),
-			Description: "yarn 下载的离线包体缓存",
 			CleanCmd:    "yarn cache clean",
 			Reclaimable: true,
 		})
@@ -431,7 +927,6 @@ func (m *DevEnvManager) scanNodejs() (RuntimeEnv, []CacheItem) {
 	return env, caches
 }
 
-// Scan Python ecosystem
 func (m *DevEnvManager) scanPython() (RuntimeEnv, []CacheItem) {
 	env := RuntimeEnv{
 		ID:         "python",
@@ -442,7 +937,6 @@ func (m *DevEnvManager) scanPython() (RuntimeEnv, []CacheItem) {
 	}
 	var caches []CacheItem
 
-	// Check python3 / python
 	pyCmd := "python3"
 	if pyPath, err := exec.LookPath("python3"); err == nil {
 		env.Installed = true
@@ -457,15 +951,12 @@ func (m *DevEnvManager) scanPython() (RuntimeEnv, []CacheItem) {
 		env.MainVersion = strings.TrimPrefix(out, "Python ")
 	}
 
-	// Check pip, uv, conda
 	if _, err := exec.LookPath("pip"); err == nil {
 		env.Installed = true
 		out := runCmdSimple("pip", "--version")
 		parts := strings.Split(out, " ")
 		if len(parts) >= 2 {
 			env.Tools["pip"] = parts[1]
-		} else {
-			env.Tools["pip"] = out
 		}
 	} else if _, err := exec.LookPath("pip3"); err == nil {
 		env.Installed = true
@@ -488,7 +979,6 @@ func (m *DevEnvManager) scanPython() (RuntimeEnv, []CacheItem) {
 		env.Tools["conda"] = strings.TrimPrefix(out, "conda ")
 	}
 
-	// Scan uv python versions
 	uvPythonDir := filepath.Join(m.userHome, ".local", "share", "uv", "python")
 	if entries, err := os.ReadDir(uvPythonDir); err == nil {
 		for _, e := range entries {
@@ -506,7 +996,6 @@ func (m *DevEnvManager) scanPython() (RuntimeEnv, []CacheItem) {
 		}
 	}
 
-	// Scan global packages (uv tool or pip list)
 	if _, err := exec.LookPath("uv"); err == nil {
 		if tools, err := m.scanUvTools(); err == nil && len(tools) > 0 {
 			env.GlobalPkgs = append(env.GlobalPkgs, tools...)
@@ -517,8 +1006,6 @@ func (m *DevEnvManager) scanPython() (RuntimeEnv, []CacheItem) {
 		env.GlobalPkgs = append(env.GlobalPkgs, pkgs...)
 	}
 
-	// Caches:
-	// 1. pip cache (~/.cache/pip)
 	pipCachePath := filepath.Join(m.userHome, ".cache", "pip")
 	if sz, exists := fastDirSize(pipCachePath); exists {
 		caches = append(caches, CacheItem{
@@ -529,13 +1016,11 @@ func (m *DevEnvManager) scanPython() (RuntimeEnv, []CacheItem) {
 			Exists:      true,
 			Size:        sz,
 			SizeMB:      float64(sz) / (1024 * 1024),
-			Description: "pip 下载的 wheel 二进制包及源码构建缓存",
 			CleanCmd:    "pip cache purge",
 			Reclaimable: true,
 		})
 	}
 
-	// 2. uv cache (~/.cache/uv)
 	uvCachePath := filepath.Join(m.userHome, ".cache", "uv")
 	if sz, exists := fastDirSize(uvCachePath); exists {
 		caches = append(caches, CacheItem{
@@ -546,13 +1031,11 @@ func (m *DevEnvManager) scanPython() (RuntimeEnv, []CacheItem) {
 			Exists:      true,
 			Size:        sz,
 			SizeMB:      float64(sz) / (1024 * 1024),
-			Description: "uv 高性能包管理器下载的 wheels、源码归档与构建中间层",
 			CleanCmd:    "uv cache clean",
 			Reclaimable: true,
 		})
 	}
 
-	// 3. conda pkgs (~/miniconda3/pkgs, ~/anaconda3/pkgs)
 	for _, sub := range []string{"miniconda3", "anaconda3", "miniforge3"} {
 		condaPkgsPath := filepath.Join(m.userHome, sub, "pkgs")
 		if sz, exists := fastDirSize(condaPkgsPath); exists {
@@ -564,7 +1047,6 @@ func (m *DevEnvManager) scanPython() (RuntimeEnv, []CacheItem) {
 				Exists:      true,
 				Size:        sz,
 				SizeMB:      float64(sz) / (1024 * 1024),
-				Description: "Conda / Mamba 下载的 tar.bz2 / conda 离线包与解压缓存",
 				CleanCmd:    "conda clean --all -y",
 				Reclaimable: true,
 			})
@@ -574,7 +1056,6 @@ func (m *DevEnvManager) scanPython() (RuntimeEnv, []CacheItem) {
 	return env, caches
 }
 
-// Scan Go ecosystem
 func (m *DevEnvManager) scanGolang() (RuntimeEnv, []CacheItem) {
 	env := RuntimeEnv{
 		ID:         "golang",
@@ -598,8 +1079,6 @@ func (m *DevEnvManager) scanGolang() (RuntimeEnv, []CacheItem) {
 		env.Tools["compiler"] = env.MainVersion
 	}
 
-	// Caches:
-	// 1. Go Build Cache (~/.cache/go-build)
 	goBuildPath := filepath.Join(m.userHome, ".cache", "go-build")
 	if sz, exists := fastDirSize(goBuildPath); exists {
 		caches = append(caches, CacheItem{
@@ -610,13 +1089,11 @@ func (m *DevEnvManager) scanGolang() (RuntimeEnv, []CacheItem) {
 			Exists:      true,
 			Size:        sz,
 			SizeMB:      float64(sz) / (1024 * 1024),
-			Description: "Go 编译时产生的中间目标文件与测试缓存",
 			CleanCmd:    "go clean -cache",
 			Reclaimable: true,
 		})
 	}
 
-	// 2. Go Mod Cache (~/go/pkg/mod)
 	goModPath := filepath.Join(m.userHome, "go", "pkg", "mod")
 	if sz, exists := fastDirSize(goModPath); exists {
 		caches = append(caches, CacheItem{
@@ -627,7 +1104,6 @@ func (m *DevEnvManager) scanGolang() (RuntimeEnv, []CacheItem) {
 			Exists:      true,
 			Size:        sz,
 			SizeMB:      float64(sz) / (1024 * 1024),
-			Description: "go get / go build 自动下载的第三方 module 源码只读缓存",
 			CleanCmd:    "go clean -modcache",
 			Reclaimable: false,
 		})
@@ -636,7 +1112,6 @@ func (m *DevEnvManager) scanGolang() (RuntimeEnv, []CacheItem) {
 	return env, caches
 }
 
-// Scan Rust ecosystem
 func (m *DevEnvManager) scanRust() (RuntimeEnv, []CacheItem) {
 	env := RuntimeEnv{
 		ID:         "rust",
@@ -665,36 +1140,31 @@ func (m *DevEnvManager) scanRust() (RuntimeEnv, []CacheItem) {
 		}
 	}
 
-	// Caches:
-	// 1. Cargo registry cache (~/.cargo/registry/cache)
 	cargoCachePath := filepath.Join(m.userHome, ".cargo", "registry", "cache")
 	if sz, exists := fastDirSize(cargoCachePath); exists {
 		caches = append(caches, CacheItem{
 			ID:          "cargo_registry_cache",
 			Category:    "rust",
-			Name:        "Cargo Registry 包体缓存",
+			Name:        "Cargo Registry 缓存",
 			Path:        cargoCachePath,
 			Exists:      true,
 			Size:        sz,
 			SizeMB:      float64(sz) / (1024 * 1024),
-			Description: "crates.io 下载的 .crate 压缩包缓存",
 			CleanCmd:    "内部安全清理",
 			Reclaimable: true,
 		})
 	}
 
-	// 2. Cargo git cache (~/.cargo/git)
 	cargoGitPath := filepath.Join(m.userHome, ".cargo", "git")
 	if sz, exists := fastDirSize(cargoGitPath); exists {
 		caches = append(caches, CacheItem{
 			ID:          "cargo_git_cache",
 			Category:    "rust",
-			Name:        "Cargo Git 依赖检出缓存",
+			Name:        "Cargo Git 缓存",
 			Path:        cargoGitPath,
 			Exists:      true,
 			Size:        sz,
 			SizeMB:      float64(sz) / (1024 * 1024),
-			Description: "通过 Git 引入的 Rust 依赖库源码克隆与检出缓存",
 			CleanCmd:    "内部安全清理",
 			Reclaimable: true,
 		})
@@ -703,7 +1173,6 @@ func (m *DevEnvManager) scanRust() (RuntimeEnv, []CacheItem) {
 	return env, caches
 }
 
-// RemoveVersion removes an installed runtime version
 func (m *DevEnvManager) RemoveVersion(category, version string) error {
 	version = filepath.Clean(version)
 	if strings.Contains(version, "..") || version == "/" || version == "." {
@@ -730,7 +1199,6 @@ func (m *DevEnvManager) RemoveVersion(category, version string) error {
 	}
 }
 
-// Clean specific caches
 func (m *DevEnvManager) CleanCaches(ids []string) (map[string]bool, []string, error) {
 	results := make(map[string]bool)
 	var logs []string

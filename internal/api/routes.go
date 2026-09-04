@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"easypanel/internal/auth"
 	"easypanel/internal/collector"
 	"easypanel/internal/config"
 	"easypanel/internal/devenv"
@@ -22,7 +23,15 @@ import (
 
 func SetupRouter(r *gin.Engine) {
 	api := r.Group("/api")
+	api.Use(auth.AuthMiddleware())
 	{
+		// Auth
+		api.GET("/auth/status", handleAuthStatus)
+		api.POST("/auth/login", handleAuthLogin)
+		api.POST("/auth/logout", handleAuthLogout)
+		api.POST("/auth/password", handleUpdatePassword)
+		api.POST("/auth/toggle", handleToggleAuth)
+
 		// System
 		api.GET("/system/overview", handleSystemOverview)
 		api.GET("/system/stats", handleSystemOverview)
@@ -78,6 +87,8 @@ func SetupRouter(r *gin.Engine) {
 		api.GET("/devenv/runtimes", handleDevEnvRuntimes)
 		api.GET("/devenv/ecosystem", handleDevEnvEcosystem)
 		api.GET("/devenv/overview", handleDevEnvOverview)
+		api.GET("/devenv/cache/packages", handleDevEnvInspectCachePackages)
+		api.POST("/devenv/cache/package/delete", handleDevEnvDeleteCachedPackage)
 		api.POST("/devenv/clean", handleDevEnvClean)
 		api.POST("/devenv/version/remove", handleDevEnvRemoveVersion)
 
@@ -102,6 +113,38 @@ func handleDevEnvEcosystem(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, detail)
+}
+
+func handleDevEnvInspectCachePackages(c *gin.Context) {
+	cacheID := c.Query("id")
+	if cacheID == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "请提供缓存 ID"})
+		return
+	}
+	result, err := devenv.DefaultManager.InspectCachePackages(cacheID)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, result)
+}
+
+func handleDevEnvDeleteCachedPackage(c *gin.Context) {
+	var req struct {
+		CacheID string `json:"cacheId"`
+		Path    string `json:"path"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil || req.CacheID == "" || req.Path == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "请提供缓存 ID 与目标路径"})
+		return
+	}
+
+	if err := devenv.DefaultManager.DeleteCachedPackage(req.CacheID, req.Path); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{"message": "已成功删除指定包体缓存"})
 }
 
 func handleDevEnvOverview(c *gin.Context) {
@@ -660,9 +703,172 @@ func handleDockerSystemPrune(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"message": "Docker 系统瘦身完成", "result": result})
 }
 
+func handleAuthStatus(c *gin.Context) {
+	enabled := auth.DefaultManager.IsEnabled()
+	if !enabled {
+		c.JSON(http.StatusOK, gin.H{
+			"enabled":       false,
+			"authenticated": true,
+			"username":      auth.DefaultManager.GetUsername(),
+		})
+		return
+	}
+
+	token := extractTokenFromReq(c)
+	var authenticated bool
+	var username string
+	if token != "" {
+		if claims, err := auth.DefaultManager.VerifyToken(token); err == nil {
+			authenticated = true
+			username = claims.Subject
+		}
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"enabled":       true,
+		"authenticated": authenticated,
+		"username":      username,
+	})
+}
+
+func extractTokenFromReq(c *gin.Context) string {
+	authHeader := c.GetHeader("Authorization")
+	if authHeader != "" {
+		parts := strings.SplitN(authHeader, " ", 2)
+		if len(parts) == 2 && strings.EqualFold(parts[0], "Bearer") {
+			return strings.TrimSpace(parts[1])
+		}
+		return strings.TrimSpace(authHeader)
+	}
+	if qToken := c.Query("token"); qToken != "" {
+		return strings.TrimSpace(qToken)
+	}
+	if cookie, err := c.Cookie("easypanel_token"); err == nil {
+		return strings.TrimSpace(cookie)
+	}
+	return ""
+}
+
+type LoginRequest struct {
+	Username string `json:"username"`
+	Password string `json:"password" binding:"required"`
+	Remember bool   `json:"remember"`
+}
+
+func handleAuthLogin(c *gin.Context) {
+	var req LoginRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "请提供访问密码"})
+		return
+	}
+
+	if req.Username == "" {
+		req.Username = auth.DefaultManager.GetUsername()
+	}
+
+	if !auth.DefaultManager.VerifyPassword(req.Username, req.Password) {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "密码错误，请重新输入"})
+		return
+	}
+
+	duration := 7 * 24 * time.Hour
+	if req.Remember {
+		duration = 30 * 24 * time.Hour
+	}
+
+	token, err := auth.DefaultManager.GenerateToken(req.Username, duration)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "生成凭据失败: " + err.Error()})
+		return
+	}
+
+	maxAge := int(duration.Seconds())
+	c.SetCookie("easypanel_token", token, maxAge, "/", "", false, true)
+
+	c.JSON(http.StatusOK, gin.H{
+		"token":     token,
+		"username":  req.Username,
+		"expiresIn": maxAge,
+		"message":   "登录成功",
+	})
+}
+
+func handleAuthLogout(c *gin.Context) {
+	c.SetCookie("easypanel_token", "", -1, "/", "", false, true)
+	c.JSON(http.StatusOK, gin.H{"message": "已安全退出登录"})
+}
+
+type UpdatePasswordRequest struct {
+	OldPassword string `json:"oldPassword"`
+	NewPassword string `json:"newPassword" binding:"required"`
+}
+
+func handleUpdatePassword(c *gin.Context) {
+	var req UpdatePasswordRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "请提供新密码"})
+		return
+	}
+
+	if err := auth.DefaultManager.UpdatePassword(req.OldPassword, req.NewPassword); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+
+	// Re-issue a fresh token
+	username := auth.DefaultManager.GetUsername()
+	token, _ := auth.DefaultManager.GenerateToken(username, 7*24*time.Hour)
+	c.SetCookie("easypanel_token", token, int(7*24*3600), "/", "", false, true)
+
+	c.JSON(http.StatusOK, gin.H{
+		"message": "密码修改成功",
+		"token":   token,
+	})
+}
+
+type ToggleAuthRequest struct {
+	Enabled  bool   `json:"enabled"`
+	Password string `json:"password"`
+}
+
+func handleToggleAuth(c *gin.Context) {
+	var req ToggleAuthRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "参数错误"})
+		return
+	}
+
+	if err := auth.DefaultManager.ToggleAuth(req.Enabled, req.Password); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+
+	var token string
+	if req.Enabled {
+		username := auth.DefaultManager.GetUsername()
+		token, _ = auth.DefaultManager.GenerateToken(username, 7*24*time.Hour)
+		c.SetCookie("easypanel_token", token, int(7*24*3600), "/", "", false, true)
+	} else {
+		c.SetCookie("easypanel_token", "", -1, "/", "", false, true)
+	}
+
+	msg := "安全访问保护已开启"
+	if !req.Enabled {
+		msg = "安全访问保护已关闭"
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"message": msg,
+		"enabled": req.Enabled,
+		"token":   token,
+	})
+}
+
 func handleGetSettings(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{
-		"port": config.GetCurrentPort(),
+		"port":        config.GetCurrentPort(),
+		"authEnabled": auth.DefaultManager.IsEnabled(),
+		"username":    auth.DefaultManager.GetUsername(),
 	})
 }
 

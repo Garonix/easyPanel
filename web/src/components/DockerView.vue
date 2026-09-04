@@ -118,6 +118,11 @@ const sortedStacks = computed(() => {
   })
 })
 
+const onlineStacksCount = computed(() => {
+  if (!overview.value?.stacks) return 0
+  return overview.value.stacks.filter(s => s.running > 0).length
+})
+
 const offlineStacksCount = computed(() => {
   if (!overview.value?.stacks) return 0
   return overview.value.stacks.filter(s => !s.running || s.running === 0).length
@@ -333,8 +338,8 @@ onUnmounted(() => {
       </div>
     </div>
 
-    <!-- Controls & Segment Switcher Bar -->
-    <div class="flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-3 bg-white dark:bg-neutral-900 p-4 rounded-xl border border-neutral-200 dark:border-neutral-800/80">
+    <!-- Controls & Segment Switcher Bar (Borderless & Direct) -->
+    <div class="flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-3">
       
       <!-- Sub-Tab Segment Switcher -->
       <div class="flex items-center gap-1 bg-neutral-100 dark:bg-neutral-950 p-1 rounded-xl border border-neutral-200/60 dark:border-neutral-800/60 flex-shrink-0 flex-wrap">
@@ -360,7 +365,7 @@ onUnmounted(() => {
             : 'text-neutral-500 hover:text-neutral-900 dark:text-neutral-400 dark:hover:text-white'"
         >
           <Layers class="w-3.5 h-3.5" />
-          <span>镜像仓库</span>
+          <span>镜像</span>
         </button>
 
         <button
@@ -382,7 +387,7 @@ onUnmounted(() => {
             : 'text-neutral-500 hover:text-neutral-900 dark:text-neutral-400 dark:hover:text-white'"
         >
           <Radio class="w-3.5 h-3.5" />
-          <span>网络透视</span>
+          <span>网络</span>
         </button>
 
         <button
@@ -397,13 +402,12 @@ onUnmounted(() => {
         </button>
       </div>
 
-      <!-- Action Buttons -->
-      <div class="flex items-center gap-2 flex-wrap">
+      <!-- Action Buttons (Only displayed for Stacks tab, as other tabs have colocated controls) -->
+      <div v-if="currentSubTab === 'stacks'" class="flex items-center gap-2 flex-wrap">
         <!-- Scan Paths Settings Button -->
         <button
-          v-if="currentSubTab === 'stacks'"
           @click="openScanPathsModal"
-          class="flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium bg-neutral-100 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-300 border border-neutral-200 dark:border-neutral-700 hover:text-neutral-900 dark:hover:text-white transition-colors btn-interaction whitespace-nowrap"
+          class="flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium bg-neutral-100 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-300 border border-neutral-200 dark:border-neutral-700 hover:text-neutral-900 dark:hover:text-white transition-colors btn-interaction whitespace-nowrap cursor-pointer"
           title="配置 Docker Compose 项目自动扫描根目录"
         >
           <FolderCog class="w-3.5 h-3.5 text-blue-500" />
@@ -412,9 +416,8 @@ onUnmounted(() => {
 
         <!-- Port Finder Toggle -->
         <button
-          v-if="currentSubTab === 'stacks'"
           @click="showPortFinder = true"
-          class="flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium bg-neutral-100 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-300 border border-neutral-200 dark:border-neutral-700 hover:text-neutral-900 dark:hover:text-white transition-colors btn-interaction whitespace-nowrap"
+          class="flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium bg-neutral-100 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-300 border border-neutral-200 dark:border-neutral-700 hover:text-neutral-900 dark:hover:text-white transition-colors btn-interaction whitespace-nowrap cursor-pointer"
           title="打开可用端口探测推荐工具，查找可用的最小空闲端口"
         >
           <Sparkles class="w-3.5 h-3.5 text-amber-500" />
@@ -425,7 +428,7 @@ onUnmounted(() => {
         <button
           @click="loadDocker"
           :disabled="loading"
-          class="flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium bg-neutral-900 hover:bg-neutral-800 dark:bg-neutral-100 dark:hover:bg-neutral-200 text-white dark:text-neutral-900 transition-all btn-interaction disabled:opacity-60 whitespace-nowrap"
+          class="flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium bg-neutral-900 hover:bg-neutral-800 dark:bg-neutral-100 dark:hover:bg-neutral-200 text-white dark:text-neutral-900 transition-all btn-interaction disabled:opacity-60 whitespace-nowrap cursor-pointer"
         >
           <RefreshCw class="w-3.5 h-3.5" :class="{ 'animate-spin': loading }" />
           <span>刷新</span>
@@ -447,25 +450,16 @@ onUnmounted(() => {
     <div v-if="currentSubTab === 'stacks'" class="space-y-4">
       
       <!-- Stats summary for Stacks -->
-      <div v-if="overview?.available" class="flex items-center justify-between p-3.5 rounded-xl bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 text-xs font-mono">
-        <div class="flex items-center gap-2">
-          <Boxes class="w-4 h-4 text-neutral-400" />
-          <span class="text-neutral-600 dark:text-neutral-400">容器总计: <strong class="text-neutral-900 dark:text-white">{{ overview.totalCount }}</strong></span>
-          <span class="text-neutral-300 dark:text-neutral-700">·</span>
-          <span>运行中: <strong class="text-emerald-500">{{ overview.runningCount }}</strong></span>
-          <span class="text-neutral-300 dark:text-neutral-700">·</span>
-          <span>已停止: <strong class="text-neutral-400">{{ overview.stoppedCount }}</strong></span>
-          <span class="text-neutral-300 dark:text-neutral-700">·</span>
-          <span>未上线项目: <strong class="text-rose-500">{{ offlineStacksCount }}</strong></span>
-        </div>
+      <div v-if="overview?.available" class="hidden sm:flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-neutral-100 dark:bg-neutral-950 text-xs font-mono text-neutral-600 dark:text-neutral-400 border border-neutral-200/60 dark:border-neutral-800/60 w-fit">
+        <span>项目: <strong class="text-neutral-900 dark:text-white">{{ overview.stacks?.length || 0 }}</strong></span>
+        <span class="text-neutral-300 dark:text-neutral-700">|</span>
+        <span>已上线: <strong class="text-emerald-500">{{ onlineStacksCount }}</strong></span>
+        <span class="text-neutral-300 dark:text-neutral-700">|</span>
+        <span>未上线: <strong :class="offlineStacksCount > 0 ? 'text-rose-500' : 'text-neutral-400'">{{ offlineStacksCount }}</strong></span>
       </div>
 
     <!-- Compose Stacks Section -->
     <div v-if="overview?.stacks && overview.stacks.length > 0" class="space-y-4">
-      <div class="text-xs font-semibold uppercase tracking-wider text-neutral-400">
-        Docker Compose 项目栈 · {{ overview.stacks.length }} 项目
-      </div>
-
       <div 
         v-for="stack in sortedStacks" 
         :key="stack.name"
@@ -800,10 +794,7 @@ onUnmounted(() => {
 
     <!-- Standalone Containers Section -->
     <div v-if="overview?.standalone && overview.standalone.length > 0" class="space-y-4">
-      <div class="text-xs font-semibold uppercase tracking-wider text-neutral-400">
-        独立容器 · {{ overview.standalone.length }} 容器
-      </div>
-
+      
       <div class="card-base overflow-hidden">
         <div class="overflow-x-auto">
           <table class="w-full text-left text-xs">

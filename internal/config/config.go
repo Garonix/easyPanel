@@ -13,13 +13,22 @@ import (
 	"time"
 )
 
+type AuthConfig struct {
+	Enabled      bool   `json:"enabled"`
+	Username     string `json:"username"`
+	PasswordHash string `json:"passwordHash"`
+	JwtSecret    string `json:"jwtSecret"`
+}
+
 type Settings struct {
-	Port int `json:"port"`
+	Port int        `json:"port"`
+	Auth AuthConfig `json:"auth"`
 }
 
 var (
 	settingsLock sync.RWMutex
 	currentPort  = 9999
+	currentAuth  AuthConfig
 )
 
 func GetConfigFilePath() string {
@@ -42,11 +51,13 @@ func LoadConfig(flagPort int) int {
 	path := GetConfigFilePath()
 	if data, err := os.ReadFile(path); err == nil {
 		var s Settings
-		if err := json.Unmarshal(data, &s); err == nil && s.Port > 0 && s.Port <= 65535 {
-			// If flag was not default 9999 or config has port
-			if flagPort == 9999 || flagPort == 0 {
-				currentPort = s.Port
+		if err := json.Unmarshal(data, &s); err == nil {
+			if s.Port > 0 && s.Port <= 65535 {
+				if flagPort == 9999 || flagPort == 0 {
+					currentPort = s.Port
+				}
 			}
+			currentAuth = s.Auth
 		}
 	}
 	return currentPort
@@ -56,6 +67,33 @@ func GetCurrentPort() int {
 	settingsLock.RLock()
 	defer settingsLock.RUnlock()
 	return currentPort
+}
+
+func GetAuthConfig() AuthConfig {
+	settingsLock.RLock()
+	defer settingsLock.RUnlock()
+	return currentAuth
+}
+
+func SaveAuthConfig(auth AuthConfig) error {
+	settingsLock.Lock()
+	currentAuth = auth
+	p := currentPort
+	settingsLock.Unlock()
+
+	s := Settings{
+		Port: p,
+		Auth: auth,
+	}
+
+	data, err := json.MarshalIndent(s, "", "  ")
+	if err != nil {
+		return err
+	}
+
+	path := GetConfigFilePath()
+	_ = os.MkdirAll(filepath.Dir(path), 0755)
+	return os.WriteFile(path, data, 0600)
 }
 
 func CheckPortAvailable(port int) error {
@@ -84,10 +122,11 @@ func UpdatePortAndRestart(newPort int) error {
 
 	settingsLock.Lock()
 	currentPort = newPort
+	auth := currentAuth
 	settingsLock.Unlock()
 
 	// 1. Save to JSON config file
-	s := Settings{Port: newPort}
+	s := Settings{Port: newPort, Auth: auth}
 	data, _ := json.MarshalIndent(s, "", "  ")
 	path := GetConfigFilePath()
 	_ = os.MkdirAll(filepath.Dir(path), 0755)

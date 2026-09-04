@@ -436,8 +436,8 @@ onMounted(() => {
 <template>
   <div class="space-y-4">
     
-    <!-- Controls Header Bar -->
-    <div class="flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-3 bg-white dark:bg-neutral-900 p-4 rounded-xl border border-neutral-200 dark:border-neutral-800/80">
+    <!-- Controls Header Bar (Borderless & Direct) -->
+    <div class="flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-3">
       
       <!-- Segment Switcher -->
       <div class="flex items-center gap-1 bg-neutral-100 dark:bg-neutral-950 p-1 rounded-xl border border-neutral-200/60 dark:border-neutral-800/60 flex-shrink-0">
@@ -449,7 +449,7 @@ onMounted(() => {
             : 'text-neutral-500 hover:text-neutral-900 dark:text-neutral-400 dark:hover:text-white'"
         >
           <Network class="w-3.5 h-3.5" />
-          <span>端口管理</span>
+          <span>端口</span>
           <span class="font-mono text-[10px] px-1.5 py-0.2 rounded bg-neutral-200 dark:bg-neutral-700 text-neutral-700 dark:text-neutral-300">
             {{ ports.length }}
           </span>
@@ -463,7 +463,7 @@ onMounted(() => {
             : 'text-neutral-500 hover:text-neutral-900 dark:text-neutral-400 dark:hover:text-white'"
         >
           <ListTree class="w-3.5 h-3.5" />
-          <span>进程管理</span>
+          <span>进程</span>
           <span class="font-mono text-[10px] px-1.5 py-0.2 rounded bg-neutral-200 dark:bg-neutral-700 text-neutral-700 dark:text-neutral-300">
             {{ processes.length }}
           </span>

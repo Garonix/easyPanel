@@ -13,6 +13,8 @@ web/dist/
 
 # Configs & runtime data
 docker_scan_paths.json
+easypanel_config.json
+finalpanel_config.json
 
 # IDE & OS
 .vscode/

@@ -18,7 +18,7 @@ import {
   Radio,
   X
 } from 'lucide-vue-next'
-import { formatBytes } from '../api/client'
+import { formatBytes, getAuthToken } from '../api/client'
 
 const emit = defineEmits(['notify'])
 
@@ -41,6 +41,7 @@ const serverForm = ref({
   id: '',
   name: '',
   url: '',
+  token: '',
   remark: ''
 })
 const testState = ref({ loading: false, success: null, message: '' })
@@ -104,11 +105,17 @@ async function probeServer(server) {
   const controller = new AbortController()
   const timeoutId = setTimeout(() => controller.abort(), 4000)
 
+  const headers = { 'Accept': 'application/json' }
+  const token = server.isLocal ? getAuthToken() : (server.token || '')
+  if (token) {
+    headers['Authorization'] = `Bearer ${token}`
+  }
+
   try {
     // 1. Fetch system overview (CPU, Memory, Disks, Host, Load)
     const statsPromise = fetch(`${targetUrl}/api/system/overview`, { 
       signal: controller.signal,
-      headers: { 'Accept': 'application/json' }
+      headers
     }).then(r => {
       if (!r.ok) throw new Error(`HTTP ${r.status}`)
       return r.json()
@@ -117,7 +124,7 @@ async function probeServer(server) {
     // 2. Fetch Docker overview
     const dockerPromise = fetch(`${targetUrl}/api/docker/overview`, { 
       signal: controller.signal,
-      headers: { 'Accept': 'application/json' }
+      headers
     }).then(r => r.ok ? r.json() : null).catch(() => null)
 
     const [stats, docker] = await Promise.all([statsPromise, dockerPromise])
@@ -231,6 +238,7 @@ function openAddServerModal(serverToEdit = null) {
       id: serverToEdit.id,
       name: serverToEdit.name,
       url: serverToEdit.url,
+      token: serverToEdit.token || '',
       remark: serverToEdit.remark || ''
     }
   } else {
@@ -239,6 +247,7 @@ function openAddServerModal(serverToEdit = null) {
       id: 'node-' + Date.now().toString(36),
       name: '',
       url: '',
+      token: '',
       remark: ''
     }
   }
@@ -262,10 +271,15 @@ async function testConnection() {
   const controller = new AbortController()
   const timeoutId = setTimeout(() => controller.abort(), 3500)
 
+  const headers = { 'Accept': 'application/json' }
+  if (serverForm.value.token) {
+    headers['Authorization'] = `Bearer ${serverForm.value.token}`
+  }
+
   try {
     const res = await fetch(`${url}/api/system/overview`, { 
       signal: controller.signal,
-      headers: { 'Accept': 'application/json' }
+      headers
     })
     clearTimeout(timeoutId)
     if (!res.ok) throw new Error(`HTTP ${res.status}`)
@@ -292,6 +306,7 @@ function handleSaveServer() {
     url = 'http://' + url
   }
   const name = serverForm.value.name.trim() || url
+  const token = serverForm.value.token?.trim() || ''
 
   if (editingServer.value) {
     // Update existing
@@ -301,19 +316,22 @@ function handleSaveServer() {
         ...servers.value[idx],
         name,
         url,
+        token,
         remark: serverForm.value.remark.trim()
       }
     }
     emit('notify', { message: `已更新服务器「${name}」`, type: 'success' })
   } else {
-    // Add new
-    servers.value.push({
-      id: serverForm.value.id || 'node-' + Date.now().toString(36),
+    // Create new
+    const newServer = {
+      id: serverForm.value.id || ('node-' + Date.now().toString(36)),
       name,
       url,
-      remark: serverForm.value.remark.trim(),
-      isLocal: false
-    })
+      token,
+      isLocal: false,
+      remark: serverForm.value.remark.trim()
+    }
+    servers.value.push(newServer)
     emit('notify', { message: `已添加服务器「${name}」`, type: 'success' })
   }
 
@@ -868,6 +886,18 @@ onUnmounted(() => {
                   <AlertCircle v-else class="w-3 h-3" />
                   <span>{{ testState.message }}</span>
                 </div>
+              </div>
+
+              <div>
+                <label class="block font-medium text-neutral-700 dark:text-neutral-300 mb-1">
+                  访问凭据 / Token (可选)
+                </label>
+                <input
+                  v-model="serverForm.token"
+                  type="password"
+                  placeholder="若目标节点开启了安全保护，请填入访问 Token"
+                  class="w-full px-3 py-2 rounded-lg bg-neutral-50 dark:bg-neutral-950 border border-neutral-200 dark:border-neutral-800 text-neutral-900 dark:text-white placeholder-neutral-400 font-mono focus:outline-none focus:ring-1 focus:ring-indigo-500 text-xs"
+                />
               </div>
 
               <div>

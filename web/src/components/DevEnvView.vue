@@ -13,11 +13,15 @@ import {
   Cpu, 
   Search, 
   X, 
-  Layers 
+  Layers,
+  Eye,
+  SlidersHorizontal
 } from 'lucide-vue-next'
 import { 
   fetchDevEnvRuntimes, 
   fetchDevEnvEcosystem, 
+  fetchCachePackages,
+  deleteCachedPackage,
   cleanDevEnvCaches, 
   removeDevEnvVersion, 
   formatBytes 
@@ -38,6 +42,18 @@ const ecosystemCache = ref({})
 const cleanLog = ref('')
 const copiedPath = ref(null)
 const pkgSearch = ref('')
+
+// Detailed Cache Inspection Modal / Drawer State
+const inspectModal = ref({
+  visible: false,
+  loading: false,
+  cacheId: '',
+  cacheName: '',
+  search: '',
+  totalCount: 0,
+  totalSize: 0,
+  packages: []
+})
 
 // Confirmation Modal State
 const confirmModal = ref({
@@ -73,6 +89,17 @@ const filteredPackages = computed(() => {
     p.name.toLowerCase().includes(q) || 
     p.version.toLowerCase().includes(q) || 
     p.manager.toLowerCase().includes(q)
+  )
+})
+
+// Filtered packages in inspector modal
+const filteredInspectPackages = computed(() => {
+  const q = inspectModal.value.search.trim().toLowerCase()
+  if (!q) return inspectModal.value.packages
+  return inspectModal.value.packages.filter(p =>
+    p.name.toLowerCase().includes(q) ||
+    (p.version && p.version.toLowerCase().includes(q)) ||
+    (p.path && p.path.toLowerCase().includes(q))
   )
 })
 
@@ -119,6 +146,72 @@ async function loadEcosystemDetail(envId, forceRefresh = false) {
     emit('notify', { message: `加载 ${envId} 详情失败: ` + err.message, type: 'error' })
   } finally {
     detailLoading.value = false
+  }
+}
+
+// Open Cache Packages Inspector
+async function openCacheInspector(cache) {
+  inspectModal.value = {
+    visible: true,
+    loading: true,
+    cacheId: cache.id,
+    cacheName: cache.name,
+    search: '',
+    totalCount: 0,
+    totalSize: cache.size,
+    packages: []
+  }
+
+  try {
+    const res = await fetchCachePackages(cache.id)
+    inspectModal.value.packages = res.packages || []
+    inspectModal.value.totalCount = res.totalCount || res.packages?.length || 0
+    inspectModal.value.totalSize = res.totalSize || cache.size
+  } catch (err) {
+    emit('notify', { message: '获取包体明细失败: ' + err.message, type: 'error' })
+  } finally {
+    inspectModal.value.loading = false
+  }
+}
+
+// Prompt delete single cached package
+function promptDeletePackage(pkg) {
+  const targetPaths = pkg.paths && pkg.paths.length > 0 ? pkg.paths.join(',') : pkg.path
+  const desc = pkg.copies > 1 
+    ? `确定要删除该缓存包的所有 ${pkg.copies} 处副本吗？将释放 ${formatBytes(pkg.size)} 空间。`
+    : `确定要删除该缓存包吗？将释放 ${formatBytes(pkg.size)} 空间。`
+
+  confirmModal.value = {
+    visible: true,
+    title: `删除缓存包 ${pkg.name}？`,
+    description: desc,
+    confirmText: '确认删除',
+    type: 'danger',
+    loading: false,
+    details: [
+      { label: '包名', value: pkg.name },
+      { label: '版本', value: pkg.version || '-' },
+      { label: '大小', value: formatBytes(pkg.size) },
+      { label: '路径', value: pkg.path }
+    ],
+    action: async () => {
+      confirmModal.value.loading = true
+      try {
+        await deleteCachedPackage(inspectModal.value.cacheId, targetPaths)
+        emit('notify', { message: `已成功删除 ${pkg.name}`, type: 'success' })
+        confirmModal.value.visible = false
+        // Refresh inspector list
+        inspectModal.value.packages = inspectModal.value.packages.filter(p => p.name !== pkg.name)
+        inspectModal.value.totalCount = inspectModal.value.packages.length
+        inspectModal.value.totalSize -= pkg.size
+        // Refresh main ecosystem cache data in background
+        loadEcosystemDetail(activeEnvId.value, true)
+      } catch (err) {
+        emit('notify', { message: '删除失败: ' + err.message, type: 'error' })
+      } finally {
+        confirmModal.value.loading = false
+      }
+    }
   }
 }
 
@@ -267,8 +360,8 @@ onMounted(() => {
 <template>
   <div class="space-y-4 font-sans">
     
-    <!-- Controls Header with Clean Minimalist Tabs -->
-    <div class="flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-3 bg-white dark:bg-neutral-900 p-4 rounded-xl border border-neutral-200 dark:border-neutral-800/80">
+    <!-- Controls Header (Borderless & Direct) -->
+    <div class="flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-3">
       
       <!-- Left: Clean Ecosystem Tabs (No version noise) -->
       <div class="flex items-center gap-3 flex-wrap">
@@ -344,7 +437,7 @@ onMounted(() => {
               </div>
             </div>
 
-            <!-- Version badge and inline path (Clean, compact, no labels) -->
+            <!-- Version badge and inline path -->
             <div class="flex items-center gap-2 flex-wrap pt-1">
               <span class="px-2 py-0.5 rounded-md text-xs font-mono font-bold bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20">
                 {{ currentEnv.mainVersion || '已安装' }}
@@ -465,7 +558,7 @@ onMounted(() => {
                 <th class="py-3 px-4">路径</th>
                 <th class="py-3 px-4 w-32">占用</th>
                 <th class="py-3 px-4 w-48">命令</th>
-                <th class="py-3 px-4 text-right w-20">操作</th>
+                <th class="py-3 px-4 text-right w-28">操作</th>
               </tr>
             </thead>
             <tbody class="divide-y divide-neutral-100 dark:divide-neutral-800/60 font-mono">
@@ -474,7 +567,7 @@ onMounted(() => {
                 :key="cache.id"
                 class="hover:bg-neutral-50/80 dark:hover:bg-neutral-800/30 transition-colors group"
               >
-                <!-- Name (No redundant description text) -->
+                <!-- Name -->
                 <td class="py-3 px-4 font-sans font-bold text-neutral-900 dark:text-white">
                   {{ cache.name }}
                 </td>
@@ -506,16 +599,29 @@ onMounted(() => {
                   </code>
                 </td>
 
-                <!-- Actions -->
+                <!-- Actions: Inspect Packages + Clean -->
                 <td class="py-3 px-4 text-right whitespace-nowrap font-sans">
-                  <button
-                    @click="promptCleanSingle(cache)"
-                    :disabled="cache.size === 0"
-                    class="p-1.5 rounded hover:bg-rose-50 dark:hover:bg-rose-950/50 text-neutral-400 hover:text-rose-600 dark:hover:text-rose-400 transition-colors disabled:opacity-30 cursor-pointer"
-                    title="清理"
-                  >
-                    <Trash2 class="w-3.5 h-3.5" />
-                  </button>
+                  <div class="flex items-center justify-end gap-1">
+                    <!-- Inspect Packages Button (Icon only) -->
+                    <button
+                      @click="openCacheInspector(cache)"
+                      :disabled="cache.size === 0"
+                      class="p-1.5 rounded hover:bg-neutral-200 dark:hover:bg-neutral-800 text-neutral-400 hover:text-neutral-700 dark:hover:text-neutral-200 transition-colors disabled:opacity-30 cursor-pointer"
+                      title="查看包体明细"
+                    >
+                      <Eye class="w-3.5 h-3.5" />
+                    </button>
+
+                    <!-- Clean Single Cache Button -->
+                    <button
+                      @click="promptCleanSingle(cache)"
+                      :disabled="cache.size === 0"
+                      class="p-1.5 rounded hover:bg-rose-50 dark:hover:bg-rose-950/50 text-neutral-400 hover:text-rose-600 dark:hover:text-rose-400 transition-colors disabled:opacity-30 cursor-pointer"
+                      title="清理"
+                    >
+                      <Trash2 class="w-3.5 h-3.5" />
+                    </button>
+                  </div>
                 </td>
               </tr>
 
@@ -606,6 +712,157 @@ onMounted(() => {
       </div>
       <pre class="whitespace-pre-wrap leading-relaxed max-h-48 overflow-y-auto">{{ cleanLog }}</pre>
     </div>
+
+    <!-- Package Cache Deep Inspector Modal -->
+    <Teleport to="body">
+      <div 
+        v-if="inspectModal.visible"
+        class="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6 bg-black/15 dark:bg-black/35 backdrop-blur-md transition-all duration-200 animate-in fade-in"
+      >
+        <div 
+          class="w-full max-w-4xl bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[85vh] font-sans animate-in zoom-in-95 duration-200"
+        >
+          <!-- Header -->
+          <div class="p-4 sm:p-5 border-b border-neutral-200 dark:border-neutral-800 flex items-center justify-between gap-4 bg-neutral-50/50 dark:bg-neutral-950/40">
+            <div class="flex items-center gap-3 min-w-0">
+              <div class="w-9 h-9 rounded-xl bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 flex items-center justify-center flex-shrink-0">
+                <HardDrive class="w-4 h-4" />
+              </div>
+              <div class="min-w-0">
+                <div class="flex items-center gap-2">
+                  <h3 class="font-bold text-sm text-neutral-900 dark:text-white truncate">{{ inspectModal.cacheName }}</h3>
+                  <span class="px-2 py-0.5 rounded text-xs font-mono bg-neutral-200 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-300 font-semibold">
+                    {{ formatBytes(inspectModal.totalSize) }}
+                  </span>
+                </div>
+                <div class="text-[11px] text-neutral-400 font-mono mt-0.5">
+                  共 {{ inspectModal.totalCount }} 个包体缓存
+                </div>
+              </div>
+            </div>
+
+            <!-- Search and Close -->
+            <div class="flex items-center gap-2 flex-shrink-0">
+              <div class="relative w-48 sm:w-60">
+                <Search class="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-neutral-400" />
+                <input
+                  v-model="inspectModal.search"
+                  type="text"
+                  placeholder="搜索缓存包名 / 版本..."
+                  class="w-full pl-8 pr-7 py-1.5 text-xs rounded-xl bg-white dark:bg-neutral-950 border border-neutral-200 dark:border-neutral-800 text-neutral-900 dark:text-white placeholder:text-neutral-400 focus:outline-none"
+                />
+                <button v-if="inspectModal.search" @click="inspectModal.search = ''" class="absolute right-2.5 top-1/2 -translate-y-1/2 text-neutral-400 hover:text-neutral-600">
+                  <X class="w-3 h-3" />
+                </button>
+              </div>
+
+              <button 
+                @click="inspectModal.visible = false"
+                class="p-2 rounded-xl text-neutral-400 hover:text-neutral-700 dark:hover:text-neutral-200 hover:bg-neutral-100 dark:hover:bg-neutral-800 transition-colors cursor-pointer"
+              >
+                <X class="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+
+          <!-- Body: Packages Table -->
+          <div class="flex-1 overflow-y-auto p-0 custom-scrollbar">
+            <!-- Loading -->
+            <div v-if="inspectModal.loading" class="p-12 text-center text-xs text-neutral-400 space-y-2">
+              <RefreshCw class="w-5 h-5 animate-spin mx-auto text-indigo-500" />
+              <div>正在扫描包体明细...</div>
+            </div>
+
+            <!-- List -->
+            <table v-else class="w-full text-left text-xs">
+              <thead class="sticky top-0 bg-neutral-50 dark:bg-neutral-950/90 border-b border-neutral-200 dark:border-neutral-800 text-neutral-500 dark:text-neutral-400 font-medium select-none whitespace-nowrap z-10">
+                <tr>
+                  <th class="py-3 px-4">包名 / 模块路径</th>
+                  <th class="py-3 px-4 w-32">版本 / 类型</th>
+                  <th class="py-3 px-4 w-28">大小</th>
+                  <th class="py-3 px-4">存储路径</th>
+                  <th class="py-3 px-4 text-right w-20">操作</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-neutral-100 dark:divide-neutral-800/60 font-mono">
+                <tr 
+                  v-for="pkg in filteredInspectPackages" 
+                  :key="pkg.path"
+                  class="hover:bg-neutral-50/80 dark:hover:bg-neutral-800/30 transition-colors group"
+                >
+                  <!-- Name -->
+                  <td class="py-2.5 px-4 font-sans font-bold text-neutral-900 dark:text-white max-w-xs truncate" :title="pkg.name">
+                    {{ pkg.name }}
+                  </td>
+
+                  <!-- Version -->
+                  <td class="py-2.5 px-4 text-neutral-600 dark:text-neutral-300">
+                    <span v-if="pkg.version && pkg.version !== '-'" class="px-1.5 py-0.2 rounded bg-neutral-100 dark:bg-neutral-800 text-[11px]">
+                      {{ pkg.version }}
+                    </span>
+                    <span v-else class="text-neutral-400">-</span>
+                  </td>
+
+                  <!-- Size -->
+                  <td class="py-2.5 px-4 font-bold text-neutral-900 dark:text-white whitespace-nowrap">
+                    {{ formatBytes(pkg.size) }}
+                  </td>
+
+                  <!-- Path with Copy -->
+                  <td class="py-2.5 px-4 text-neutral-400 text-[11px]">
+                    <div class="flex items-center gap-1.5">
+                      <span class="truncate max-w-xs" :title="pkg.paths ? pkg.paths.join('\n') : pkg.path">
+                        {{ pkg.path }}
+                      </span>
+                      <span v-if="pkg.copies > 1" class="px-1 rounded bg-neutral-100 dark:bg-neutral-800 text-[10px] text-neutral-500 flex-shrink-0">
+                        +{{ pkg.copies - 1 }}
+                      </span>
+                      <button 
+                        @click="handleCopy(pkg.paths ? pkg.paths.join('\n') : pkg.path, pkg.name)"
+                        class="opacity-0 group-hover:opacity-100 transition-opacity p-0.5 hover:bg-neutral-200 dark:hover:bg-neutral-800 rounded text-neutral-400 hover:text-neutral-700 dark:hover:text-neutral-200 flex-shrink-0 cursor-pointer"
+                        title="复制路径"
+                      >
+                        <Check v-if="copiedPath === pkg.name" class="w-3 h-3 text-emerald-500" />
+                        <Copy v-else class="w-3 h-3" />
+                      </button>
+                    </div>
+                  </td>
+
+                  <!-- Delete button -->
+                  <td class="py-2.5 px-4 text-right whitespace-nowrap font-sans">
+                    <button
+                      v-if="pkg.removable"
+                      @click="promptDeletePackage(pkg)"
+                      class="p-1 hover:bg-rose-50 dark:hover:bg-rose-950/50 rounded text-neutral-400 hover:text-rose-600 dark:hover:text-rose-400 transition-colors cursor-pointer"
+                      :title="pkg.copies > 1 ? `删除该包所有 ${pkg.copies} 处副本缓存` : '删除此包缓存'"
+                    >
+                      <Trash2 class="w-3.5 h-3.5" />
+                    </button>
+                  </td>
+                </tr>
+
+                <tr v-if="filteredInspectPackages.length === 0">
+                  <td colspan="5" class="py-12 text-center text-neutral-400 font-sans">
+                    {{ inspectModal.search ? '未找到匹配的缓存包' : '该目录暂无可展示的独立包体' }}
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
+          <!-- Footer -->
+          <div class="p-3.5 px-5 border-t border-neutral-200 dark:border-neutral-800 flex items-center justify-between text-xs text-neutral-400 bg-neutral-50/50 dark:bg-neutral-950/40">
+            <span>支持按包名快速检索与单包精准删除</span>
+            <button 
+              @click="inspectModal.visible = false"
+              class="px-3.5 py-1.5 rounded-xl bg-neutral-900 dark:bg-neutral-100 text-white dark:text-neutral-900 font-semibold cursor-pointer"
+            >
+              完成
+            </button>
+          </div>
+        </div>
+      </div>
+    </Teleport>
 
     <!-- Reusable Confirmation Modal -->
     <ConfirmModal

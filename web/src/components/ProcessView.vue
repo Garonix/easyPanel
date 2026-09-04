@@ -71,8 +71,8 @@ onMounted(() => {
 <template>
   <div class="space-y-4">
     
-    <!-- Controls Header -->
-    <div class="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 bg-white dark:bg-neutral-900 p-4 rounded-xl border border-neutral-200 dark:border-neutral-800/80">
+    <!-- Controls Header (Borderless & Direct) -->
+    <div class="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
       
       <!-- Search Input -->
       <div class="relative flex-1 max-w-md">

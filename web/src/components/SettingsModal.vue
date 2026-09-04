@@ -9,9 +9,18 @@ import {
   RefreshCw, 
   ShieldAlert, 
   ExternalLink,
-  Sliders
+  Shield,
+  KeyRound,
+  Lock,
+  Power
 } from 'lucide-vue-next'
-import { fetchSettings, checkPortAvailability, updatePanelPort } from '../api/client'
+import { 
+  fetchSettings, 
+  checkPortAvailability, 
+  updatePanelPort,
+  updatePassword,
+  toggleAuth
+} from '../api/client'
 
 const props = defineProps({
   isOpen: {
@@ -22,18 +31,43 @@ const props = defineProps({
 
 const emit = defineEmits(['close', 'notify'])
 
+// Tab selection: 'network' | 'security'
+const activeSection = ref('network')
+
+// --- Network & Port State ---
 const currentPort = ref(9999)
 const targetPort = ref(9999)
 const isChecking = ref(false)
-const checkResult = ref(null) // { available: true/false, message: '' }
-const isSaving = ref(false)
-const saveError = ref('')
+const checkResult = ref(null)
+const isSavingPort = ref(false)
+const portSaveError = ref('')
 
 // Countdown redirect state
 const isRedirecting = ref(false)
 const countdown = ref(3)
 const redirectUrl = ref('')
 let countdownTimer = null
+
+// --- Security & Auth State ---
+const authEnabled = ref(false)
+const authUsername = ref('admin')
+
+// Form for enabling auth
+const enablePassword = ref('')
+const confirmEnablePassword = ref('')
+const isEnabling = ref(false)
+const enableError = ref('')
+
+// Form for changing password
+const oldPassword = ref('')
+const newPassword = ref('')
+const confirmNewPassword = ref('')
+const isUpdatingPwd = ref(false)
+const updatePwdError = ref('')
+
+// Disabling state
+const isDisabling = ref(false)
+const showDisableConfirm = ref(false)
 
 async function loadCurrentSettings() {
   try {
@@ -42,13 +76,18 @@ async function loadCurrentSettings() {
       currentPort.value = data.port
       targetPort.value = data.port
     }
+    authEnabled.value = !!data.authEnabled
+    if (data.username) {
+      authUsername.value = data.username
+    }
   } catch (e) {
     console.error('Failed to load settings:', e)
   }
 }
 
+// --- Port Actions ---
 async function handleCheckPort() {
-  saveError.value = ''
+  portSaveError.value = ''
   checkResult.value = null
 
   const p = Number(targetPort.value)
@@ -69,10 +108,10 @@ async function handleCheckPort() {
 }
 
 async function handleSavePort() {
-  saveError.value = ''
+  portSaveError.value = ''
   const p = Number(targetPort.value)
   if (!p || p < 1 || p > 65535) {
-    saveError.value = '端口号必须在 1 到 65535 之间'
+    portSaveError.value = '端口号必须在 1 到 65535 之间'
     return
   }
 
@@ -82,7 +121,7 @@ async function handleSavePort() {
     return
   }
 
-  isSaving.value = true
+  isSavingPort.value = true
   try {
     const res = await updatePanelPort(p)
     emit('notify', { message: res.message || '端口已更新，服务正在重启...', type: 'success' })
@@ -103,8 +142,8 @@ async function handleSavePort() {
     }, 1000)
 
   } catch (err) {
-    saveError.value = err.message || '修改端口失败'
-    isSaving.value = false
+    portSaveError.value = err.message || '修改端口失败'
+    isSavingPort.value = false
   }
 }
 
@@ -114,19 +153,98 @@ function handleManualRedirect() {
   }
 }
 
+// --- Auth Actions ---
+async function handleEnableAuth() {
+  enableError.value = ''
+  if (!enablePassword.value) {
+    enableError.value = '请设置访问密码'
+    return
+  }
+  if (enablePassword.value.length < 4) {
+    enableError.value = '密码长度不能少于 4 位'
+    return
+  }
+  if (enablePassword.value !== confirmEnablePassword.value) {
+    enableError.value = '两次输入的密码不一致'
+    return
+  }
+
+  isEnabling.value = true
+  try {
+    const res = await toggleAuth(true, enablePassword.value)
+    authEnabled.value = true
+    enablePassword.value = ''
+    confirmEnablePassword.value = ''
+    emit('notify', { message: res.message || '安全访问保护已开启', type: 'success' })
+  } catch (err) {
+    enableError.value = err.message || '启用保护失败'
+  } finally {
+    isEnabling.value = false
+  }
+}
+
+async function handleUpdatePassword() {
+  updatePwdError.value = ''
+  if (!newPassword.value) {
+    updatePwdError.value = '请输入新密码'
+    return
+  }
+  if (newPassword.value.length < 4) {
+    updatePwdError.value = '新密码长度不能少于 4 位'
+    return
+  }
+  if (newPassword.value !== confirmNewPassword.value) {
+    updatePwdError.value = '两次输入的新密码不一致'
+    return
+  }
+
+  isUpdatingPwd.value = true
+  try {
+    const res = await updatePassword(oldPassword.value, newPassword.value)
+    oldPassword.value = ''
+    newPassword.value = ''
+    confirmNewPassword.value = ''
+    emit('notify', { message: res.message || '密码已更新', type: 'success' })
+  } catch (err) {
+    updatePwdError.value = err.message || '更新密码失败'
+  } finally {
+    isUpdatingPwd.value = false
+  }
+}
+
+async function handleDisableAuth() {
+  isDisabling.value = true
+  try {
+    const res = await toggleAuth(false, '')
+    authEnabled.value = false
+    showDisableConfirm.value = false
+    emit('notify', { message: res.message || '已停用安全访问保护', type: 'info' })
+  } catch (err) {
+    emit('notify', { message: '停用失败: ' + err.message, type: 'error' })
+  } finally {
+    isDisabling.value = false
+  }
+}
+
 function handleClose() {
-  if (isRedirecting.value) return // prevent close during migration
+  if (isRedirecting.value) return
   checkResult.value = null
-  saveError.value = ''
+  portSaveError.value = ''
+  enableError.value = ''
+  updatePwdError.value = ''
+  showDisableConfirm.value = false
   emit('close')
 }
 
 watch(() => props.isOpen, (newVal) => {
   if (newVal) {
     isRedirecting.value = false
-    isSaving.value = false
+    isSavingPort.value = false
     checkResult.value = null
-    saveError.value = ''
+    portSaveError.value = ''
+    enableError.value = ''
+    updatePwdError.value = ''
+    showDisableConfirm.value = false
     loadCurrentSettings()
   }
 })
@@ -148,7 +266,11 @@ onMounted(() => {
       leave-from-class="opacity-100"
       leave-to-class="opacity-0"
     >
-      <div v-if="isOpen" class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/15 dark:bg-black/35 backdrop-blur-md transition-all" @click.self="handleClose">
+      <div 
+        v-if="isOpen" 
+        class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/15 dark:bg-black/35 backdrop-blur-md transition-all" 
+        @click.self="handleClose"
+      >
         <!-- Dialog Window -->
         <div class="relative w-full max-w-md card-base bg-white dark:bg-neutral-900 p-6 shadow-2xl border border-neutral-200/80 dark:border-neutral-800 rounded-2xl z-10 font-sans animate-in fade-in zoom-in-95 duration-200">
           
@@ -196,14 +318,42 @@ onMounted(() => {
               </button>
             </div>
 
-            <!-- Form Content -->
-            <form @submit.prevent="handleSavePort" class="mt-4 space-y-4 text-xs">
-              
-              <!-- Port Section -->
+            <!-- Pure Tab Segment Routing (Following AGENTS.md) -->
+            <div class="flex items-center gap-1 p-1 bg-neutral-100 dark:bg-neutral-950 rounded-xl mt-3.5 text-xs font-medium">
+              <button
+                type="button"
+                @click="activeSection = 'network'"
+                class="flex-1 flex items-center justify-center gap-1.5 py-1.5 rounded-lg transition-all"
+                :class="activeSection === 'network' 
+                  ? 'bg-white dark:bg-neutral-800 text-neutral-900 dark:text-white shadow-sm font-semibold' 
+                  : 'text-neutral-500 hover:text-neutral-800 dark:hover:text-neutral-200'"
+              >
+                <Radio class="w-3.5 h-3.5" />
+                <span>网络端口</span>
+              </button>
+
+              <button
+                type="button"
+                @click="activeSection = 'security'"
+                class="flex-1 flex items-center justify-center gap-1.5 py-1.5 rounded-lg transition-all"
+                :class="activeSection === 'security' 
+                  ? 'bg-white dark:bg-neutral-800 text-neutral-900 dark:text-white shadow-sm font-semibold' 
+                  : 'text-neutral-500 hover:text-neutral-800 dark:hover:text-neutral-200'"
+              >
+                <Shield class="w-3.5 h-3.5" />
+                <span>访问安全</span>
+                <span 
+                  class="w-1.5 h-1.5 rounded-full ml-0.5"
+                  :class="authEnabled ? 'bg-emerald-500' : 'bg-amber-400'"
+                ></span>
+              </button>
+            </div>
+
+            <!-- SECTION 1: Network & Port -->
+            <form v-if="activeSection === 'network'" @submit.prevent="handleSavePort" class="mt-4 space-y-4 text-xs">
               <div>
                 <div class="flex items-center justify-between mb-1.5">
                   <label class="font-semibold text-neutral-800 dark:text-neutral-200 flex items-center gap-1.5">
-                    <Radio class="w-3.5 h-3.5 text-indigo-500" />
                     <span>面板监听端口</span>
                   </label>
                   <span class="text-[10px] font-mono text-neutral-400">
@@ -219,16 +369,16 @@ onMounted(() => {
                     max="65535"
                     required
                     placeholder="默认: 9999"
-                    class="w-full px-3 py-2 rounded-lg bg-neutral-50 dark:bg-neutral-950 border border-neutral-200 dark:border-neutral-800 text-neutral-900 dark:text-white placeholder-neutral-400 font-mono text-xs focus:outline-none focus:ring-1 focus:ring-indigo-500"
+                    class="w-full px-3 py-2 rounded-xl bg-neutral-50 dark:bg-neutral-950 border border-neutral-200 dark:border-neutral-800 text-neutral-900 dark:text-white placeholder-neutral-400 font-mono text-xs focus:outline-none focus:ring-1 focus:ring-indigo-500"
                   />
                   <button
                     type="button"
                     @click="handleCheckPort"
                     :disabled="isChecking"
-                    class="px-3 py-2 rounded-lg bg-neutral-100 dark:bg-neutral-800 hover:bg-neutral-200 dark:hover:bg-neutral-700 text-neutral-700 dark:text-neutral-300 font-medium whitespace-nowrap transition-colors flex-shrink-0 cursor-pointer"
+                    class="px-3 py-2 rounded-xl bg-neutral-100 dark:bg-neutral-800 hover:bg-neutral-200 dark:hover:bg-neutral-700 text-neutral-700 dark:text-neutral-300 font-medium whitespace-nowrap transition-colors flex-shrink-0 cursor-pointer"
                   >
                     <RefreshCw v-if="isChecking" class="w-3.5 h-3.5 animate-spin" />
-                    <span v-else>检测可用性</span>
+                    <span v-else>检测可用</span>
                   </button>
                 </div>
 
@@ -240,9 +390,9 @@ onMounted(() => {
                 </div>
 
                 <!-- Save Error Feedback -->
-                <div v-if="saveError" class="mt-2 text-[11px] flex items-center gap-1.5 font-mono text-rose-500">
+                <div v-if="portSaveError" class="mt-2 text-[11px] flex items-center gap-1.5 font-mono text-rose-500">
                   <AlertCircle class="w-3.5 h-3.5 flex-shrink-0" />
-                  <span>{{ saveError }}</span>
+                  <span>{{ portSaveError }}</span>
                 </div>
               </div>
 
@@ -253,8 +403,8 @@ onMounted(() => {
                   <span>修改注意事项</span>
                 </div>
                 <p>
-                  1. 保存后服务将自动热重启并监听新端口，请确保云服务器防火墙/安全组已放行该端口。<br/>
-                  2. 保存成功后页面将在 3 秒内自动重定向跳转至新端口地址。
+                  1. 保存后服务将自动热重启并监听新端口，请确保云服务商安全组已放行该端口。<br/>
+                  2. 保存成功后页面将在 3 秒内自动重定向跳转。
                 </p>
               </div>
 
@@ -263,20 +413,188 @@ onMounted(() => {
                 <button
                   type="button"
                   @click="handleClose"
-                  class="px-3.5 py-1.5 rounded-lg text-neutral-600 dark:text-neutral-300 hover:bg-neutral-100 dark:hover:bg-neutral-800 transition-colors cursor-pointer"
+                  class="px-3.5 py-1.5 rounded-xl text-neutral-600 dark:text-neutral-300 hover:bg-neutral-100 dark:hover:bg-neutral-800 transition-colors cursor-pointer"
                 >
                   取消
                 </button>
                 <button
                   type="submit"
-                  :disabled="isSaving"
-                  class="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white font-semibold shadow-sm transition-colors cursor-pointer"
+                  :disabled="isSavingPort"
+                  class="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white font-semibold shadow-sm transition-colors cursor-pointer"
                 >
-                  <RefreshCw v-if="isSaving" class="w-3.5 h-3.5 animate-spin" />
-                  <span>{{ isSaving ? '正在重启服务...' : '保存并重启服务' }}</span>
+                  <RefreshCw v-if="isSavingPort" class="w-3.5 h-3.5 animate-spin" />
+                  <span>{{ isSavingPort ? '正在重启...' : '保存并重启服务' }}</span>
                 </button>
               </div>
             </form>
+
+            <!-- SECTION 2: Security & Auth -->
+            <div v-else class="mt-4 space-y-4 text-xs">
+              <!-- Auth Status Capsule -->
+              <div class="p-3 rounded-xl bg-neutral-50 dark:bg-neutral-950 border border-neutral-200/60 dark:border-neutral-800/80 flex items-center justify-between">
+                <div class="flex items-center gap-2">
+                  <span 
+                    class="w-2 h-2 rounded-full"
+                    :class="authEnabled ? 'bg-emerald-500' : 'bg-neutral-400'"
+                  ></span>
+                  <div>
+                    <div class="font-semibold text-neutral-900 dark:text-white flex items-center gap-1.5">
+                      <span>{{ authEnabled ? '访问保护已启用' : '免密开放状态' }}</span>
+                      <span v-if="authEnabled" class="text-[10px] px-1.5 py-0.2 rounded bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 font-mono">
+                        {{ authUsername }}
+                      </span>
+                    </div>
+                    <div class="text-[10px] text-neutral-400 mt-0.5">
+                      {{ authEnabled ? '所有受保护接口与 WebSocket 终端均强制鉴权' : '公网部署建议开启密码保护以杜绝未授权访问' }}
+                    </div>
+                  </div>
+                </div>
+
+                <!-- Disable toggle button if enabled -->
+                <button
+                  v-if="authEnabled"
+                  type="button"
+                  @click="showDisableConfirm = !showDisableConfirm"
+                  class="px-2.5 py-1 rounded-lg text-[11px] font-medium border border-rose-500/20 text-rose-600 dark:text-rose-400 hover:bg-rose-500/10 transition-colors cursor-pointer"
+                >
+                  停用保护
+                </button>
+              </div>
+
+              <!-- Inline Confirm for disabling auth -->
+              <div v-if="showDisableConfirm" class="p-3 rounded-xl bg-rose-500/10 border border-rose-500/20 text-[11px] text-rose-700 dark:text-rose-300 space-y-2 animate-in fade-in">
+                <div class="font-semibold flex items-center gap-1">
+                  <AlertCircle class="w-3.5 h-3.5 flex-shrink-0" />
+                  <span>确定要停用安全访问保护吗？</span>
+                </div>
+                <p class="leading-relaxed">停用后任何人均可免密码直连访问此控制台及终端。</p>
+                <div class="flex items-center justify-end gap-2 pt-1">
+                  <button
+                    type="button"
+                    @click="showDisableConfirm = false"
+                    class="px-2.5 py-1 rounded-lg bg-neutral-100 dark:bg-neutral-800 text-neutral-700 dark:text-neutral-300"
+                  >
+                    取消
+                  </button>
+                  <button
+                    type="button"
+                    @click="handleDisableAuth"
+                    :disabled="isDisabling"
+                    class="px-3 py-1 rounded-lg bg-rose-600 hover:bg-rose-500 text-white font-medium disabled:opacity-50"
+                  >
+                    {{ isDisabling ? '停用中...' : '确认停用' }}
+                  </button>
+                </div>
+              </div>
+
+              <!-- Case 1: Auth is currently disabled -> Form to enable -->
+              <form v-if="!authEnabled" @submit.prevent="handleEnableAuth" class="space-y-3 pt-1">
+                <div>
+                  <label class="font-medium text-neutral-700 dark:text-neutral-300 block mb-1">设置访问密码</label>
+                  <div class="relative">
+                    <input
+                      v-model="enablePassword"
+                      type="password"
+                      required
+                      placeholder="至少 4 位字符"
+                      class="w-full pl-8 pr-3 py-2 rounded-xl bg-neutral-50 dark:bg-neutral-950 border border-neutral-200 dark:border-neutral-800 text-neutral-900 dark:text-white placeholder-neutral-400 font-mono text-xs focus:outline-none focus:ring-1 focus:ring-indigo-500"
+                    />
+                    <Lock class="w-3.5 h-3.5 text-neutral-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+                  </div>
+                </div>
+
+                <div>
+                  <label class="font-medium text-neutral-700 dark:text-neutral-300 block mb-1">确认访问密码</label>
+                  <div class="relative">
+                    <input
+                      v-model="confirmEnablePassword"
+                      type="password"
+                      required
+                      placeholder="再次确认访问密码"
+                      class="w-full pl-8 pr-3 py-2 rounded-xl bg-neutral-50 dark:bg-neutral-950 border border-neutral-200 dark:border-neutral-800 text-neutral-900 dark:text-white placeholder-neutral-400 font-mono text-xs focus:outline-none focus:ring-1 focus:ring-indigo-500"
+                    />
+                    <Check class="w-3.5 h-3.5 text-neutral-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+                  </div>
+                </div>
+
+                <div v-if="enableError" class="p-2 rounded-lg bg-rose-500/10 border border-rose-500/20 text-rose-600 dark:text-rose-400 text-[11px] flex items-center gap-1.5 font-mono">
+                  <AlertCircle class="w-3.5 h-3.5 flex-shrink-0" />
+                  <span>{{ enableError }}</span>
+                </div>
+
+                <div class="flex items-center justify-end pt-2">
+                  <button
+                    type="submit"
+                    :disabled="isEnabling"
+                    class="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white font-semibold shadow-sm transition-colors cursor-pointer"
+                  >
+                    <RefreshCw v-if="isEnabling" class="w-3.5 h-3.5 animate-spin" />
+                    <span>{{ isEnabling ? '正在保存...' : '启用安全保护' }}</span>
+                  </button>
+                </div>
+              </form>
+
+              <!-- Case 2: Auth is enabled -> Form to update password -->
+              <form v-else-if="!showDisableConfirm" @submit.prevent="handleUpdatePassword" class="space-y-3 pt-1">
+                <div>
+                  <label class="font-medium text-neutral-700 dark:text-neutral-300 block mb-1">原密码</label>
+                  <div class="relative">
+                    <input
+                      v-model="oldPassword"
+                      type="password"
+                      placeholder="输入当前使用的密码"
+                      class="w-full pl-8 pr-3 py-2 rounded-xl bg-neutral-50 dark:bg-neutral-950 border border-neutral-200 dark:border-neutral-800 text-neutral-900 dark:text-white placeholder-neutral-400 font-mono text-xs focus:outline-none focus:ring-1 focus:ring-indigo-500"
+                    />
+                    <KeyRound class="w-3.5 h-3.5 text-neutral-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+                  </div>
+                </div>
+
+                <div>
+                  <label class="font-medium text-neutral-700 dark:text-neutral-300 block mb-1">新密码</label>
+                  <div class="relative">
+                    <input
+                      v-model="newPassword"
+                      type="password"
+                      required
+                      placeholder="输入新密码 (至少 4 位)"
+                      class="w-full pl-8 pr-3 py-2 rounded-xl bg-neutral-50 dark:bg-neutral-950 border border-neutral-200 dark:border-neutral-800 text-neutral-900 dark:text-white placeholder-neutral-400 font-mono text-xs focus:outline-none focus:ring-1 focus:ring-indigo-500"
+                    />
+                    <Lock class="w-3.5 h-3.5 text-neutral-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+                  </div>
+                </div>
+
+                <div>
+                  <label class="font-medium text-neutral-700 dark:text-neutral-300 block mb-1">确认新密码</label>
+                  <div class="relative">
+                    <input
+                      v-model="confirmNewPassword"
+                      type="password"
+                      required
+                      placeholder="再次输入新密码"
+                      class="w-full pl-8 pr-3 py-2 rounded-xl bg-neutral-50 dark:bg-neutral-950 border border-neutral-200 dark:border-neutral-800 text-neutral-900 dark:text-white placeholder-neutral-400 font-mono text-xs focus:outline-none focus:ring-1 focus:ring-indigo-500"
+                    />
+                    <Check class="w-3.5 h-3.5 text-neutral-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+                  </div>
+                </div>
+
+                <div v-if="updatePwdError" class="p-2 rounded-lg bg-rose-500/10 border border-rose-500/20 text-rose-600 dark:text-rose-400 text-[11px] flex items-center gap-1.5 font-mono">
+                  <AlertCircle class="w-3.5 h-3.5 flex-shrink-0" />
+                  <span>{{ updatePwdError }}</span>
+                </div>
+
+                <div class="flex items-center justify-end pt-2">
+                  <button
+                    type="submit"
+                    :disabled="isUpdatingPwd"
+                    class="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white font-semibold shadow-sm transition-colors cursor-pointer"
+                  >
+                    <RefreshCw v-if="isUpdatingPwd" class="w-3.5 h-3.5 animate-spin" />
+                    <span>{{ isUpdatingPwd ? '正在更新...' : '更新密码' }}</span>
+                  </button>
+                </div>
+              </form>
+
+            </div>
           </div>
 
         </div>
