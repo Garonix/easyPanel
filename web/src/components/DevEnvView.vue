@@ -15,33 +15,58 @@ import {
   X, 
   Layers,
   Eye,
-  SlidersHorizontal
+  ArrowUpCircle,
+  CheckCircle2,
+  Plus,
+  ChevronLeft,
+  ChevronRight,
+  ArrowUpDown,
+  Square,
+  CheckSquare,
+  Info
 } from 'lucide-vue-next'
 import { 
   fetchDevEnvRuntimes, 
   fetchDevEnvEcosystem, 
+  fetchDevEnvOverview,
   fetchCachePackages,
   deleteCachedPackage,
   cleanDevEnvCaches, 
   removeDevEnvVersion, 
+  useDevEnvVersion,
+  actionDevEnvPackage,
   formatBytes 
 } from '../api/client'
 import ConfirmModal from './ConfirmModal.vue'
 
 const emit = defineEmits(['notify'])
 
-// Fast runtime tabs list
+// Navigation & Tab State
 const runtimes = ref([])
-const activeEnvId = ref('')
+const activeEnvId = ref('overview')
 const initialLoading = ref(true)
 const detailLoading = ref(false)
 
 // In-memory cache for loaded ecosystems: { 'nodejs': { environment: {...}, caches: [...] } }
 const ecosystemCache = ref({})
 
+// Overview state
+const overviewData = ref(null)
+const overviewLoading = ref(false)
+
 const cleanLog = ref('')
 const copiedPath = ref(null)
 const pkgSearch = ref('')
+
+// Package install modal
+const installModal = ref({
+  visible: false,
+  pkgName: '',
+  loading: false
+})
+
+// Single package action loading state { 'pkgName_action': true }
+const pkgActionLoading = ref({})
 
 // Detailed Cache Inspection Modal / Drawer State
 const inspectModal = ref({
@@ -50,10 +75,16 @@ const inspectModal = ref({
   cacheId: '',
   cacheName: '',
   search: '',
+  sort: 'size_desc', // 'size_desc' | 'size_asc' | 'name_asc'
+  currentPage: 1,
+  pageSize: 50,
   totalCount: 0,
   totalSize: 0,
   packages: []
 })
+
+// Selected packages for batch deletion in inspect modal
+const selectedInspectPkgs = ref([])
 
 // Confirmation Modal State
 const confirmModal = ref({
@@ -69,6 +100,7 @@ const confirmModal = ref({
 
 // Current ecosystem data
 const currentDetail = computed(() => {
+  if (activeEnvId.value === 'overview') return null
   return ecosystemCache.value[activeEnvId.value] || null
 })
 
@@ -78,6 +110,26 @@ const currentEnv = computed(() => {
 
 const currentEnvCaches = computed(() => {
   return currentDetail.value?.caches || []
+})
+
+// Ecosystem disk usage distribution bars for overview
+const distributionBars = computed(() => {
+  if (!overviewData.value?.environments || overviewData.value.totalCacheSize <= 0) {
+    return []
+  }
+  const total = overviewData.value.totalCacheSize
+  return overviewData.value.environments
+    .filter(env => env.cacheSize > 0)
+    .map(env => {
+      const pct = ((env.cacheSize / total) * 100).toFixed(1)
+      return {
+        id: env.id,
+        name: env.name,
+        size: env.cacheSize,
+        percent: parseFloat(pct),
+        color: getCategoryBarColor(env.id)
+      }
+    })
 })
 
 // Filtered global packages in current ecosystem
@@ -92,19 +144,72 @@ const filteredPackages = computed(() => {
   )
 })
 
-// Filtered packages in inspector modal
+// Filtered & Sorted packages in inspector modal
 const filteredInspectPackages = computed(() => {
+  let list = [...inspectModal.value.packages]
   const q = inspectModal.value.search.trim().toLowerCase()
-  if (!q) return inspectModal.value.packages
-  return inspectModal.value.packages.filter(p =>
-    p.name.toLowerCase().includes(q) ||
-    (p.version && p.version.toLowerCase().includes(q)) ||
-    (p.path && p.path.toLowerCase().includes(q))
-  )
+  if (q) {
+    list = list.filter(p =>
+      p.name.toLowerCase().includes(q) ||
+      (p.version && p.version.toLowerCase().includes(q)) ||
+      (p.path && p.path.toLowerCase().includes(q))
+    )
+  }
+
+  // Sort
+  if (inspectModal.value.sort === 'size_desc') {
+    list.sort((a, b) => b.size - a.size)
+  } else if (inspectModal.value.sort === 'size_asc') {
+    list.sort((a, b) => a.size - b.size)
+  } else if (inspectModal.value.sort === 'name_asc') {
+    list.sort((a, b) => a.name.localeCompare(b.name))
+  }
+
+  return list
+})
+
+// Pagination for inspector
+const totalInspectPages = computed(() => {
+  return Math.ceil(filteredInspectPackages.value.length / inspectModal.value.pageSize) || 1
+})
+
+const paginatedInspectPackages = computed(() => {
+  const start = (inspectModal.value.currentPage - 1) * inspectModal.value.pageSize
+  return filteredInspectPackages.value.slice(start, start + inspectModal.value.pageSize)
+})
+
+// Inspector Selection state
+const hasAnyRemovablePackages = computed(() => {
+  return inspectModal.value.packages && inspectModal.value.packages.some(p => p.removable)
+})
+
+const hasRemovableOnCurrentPage = computed(() => {
+  return paginatedInspectPackages.value.some(p => p.removable)
+})
+
+const isAllCurrentPageSelected = computed(() => {
+  const current = paginatedInspectPackages.value.filter(p => p.removable)
+  if (current.length === 0) return false
+  return current.every(p => selectedInspectPkgs.value.some(s => s.path === p.path))
+})
+
+const totalSelectedInspectSize = computed(() => {
+  return selectedInspectPkgs.value.reduce((acc, p) => acc + p.size, 0)
 })
 
 // Ecosystem badge themes
 function getCategoryDot(cat) {
+  switch (cat) {
+    case 'overview': return 'bg-indigo-500'
+    case 'nodejs': return 'bg-emerald-500'
+    case 'python': return 'bg-blue-500'
+    case 'golang': return 'bg-cyan-500'
+    case 'rust': return 'bg-amber-500'
+    default: return 'bg-purple-500'
+  }
+}
+
+function getCategoryBarColor(cat) {
   switch (cat) {
     case 'nodejs': return 'bg-emerald-500'
     case 'python': return 'bg-blue-500'
@@ -119,11 +224,13 @@ async function initDevEnv() {
   initialLoading.value = true
   try {
     const res = await fetchDevEnvRuntimes()
-    runtimes.value = res.runtimes || []
-    if (runtimes.value.length > 0) {
-      activeEnvId.value = runtimes.value[0].id
-      await loadEcosystemDetail(activeEnvId.value)
-    }
+    const detected = res.runtimes || []
+    runtimes.value = [
+      { id: 'overview', name: '总览' },
+      ...detected
+    ]
+    activeEnvId.value = 'overview'
+    await loadOverview()
   } catch (err) {
     emit('notify', { message: '探测开发环境失败: ' + err.message, type: 'error' })
   } finally {
@@ -131,9 +238,22 @@ async function initDevEnv() {
   }
 }
 
+// Load global overview
+async function loadOverview(forceRefresh = false) {
+  overviewLoading.value = true
+  try {
+    const data = await fetchDevEnvOverview()
+    overviewData.value = data
+  } catch (err) {
+    emit('notify', { message: '获取全局开发环境概览失败: ' + err.message, type: 'error' })
+  } finally {
+    overviewLoading.value = false
+  }
+}
+
 // 2. Load detail for a single requested ecosystem (on-demand)
 async function loadEcosystemDetail(envId, forceRefresh = false) {
-  if (!envId) return
+  if (!envId || envId === 'overview') return
   if (!forceRefresh && ecosystemCache.value[envId]) {
     return
   }
@@ -149,65 +269,56 @@ async function loadEcosystemDetail(envId, forceRefresh = false) {
   }
 }
 
-// Open Cache Packages Inspector
-async function openCacheInspector(cache) {
-  inspectModal.value = {
-    visible: true,
-    loading: true,
-    cacheId: cache.id,
-    cacheName: cache.name,
-    search: '',
-    totalCount: 0,
-    totalSize: cache.size,
-    packages: []
+// Watch tab switch
+watch(activeEnvId, (newId) => {
+  if (newId === 'overview') {
+    loadOverview()
+  } else if (newId) {
+    pkgSearch.value = ''
+    loadEcosystemDetail(newId)
   }
+})
 
-  try {
-    const res = await fetchCachePackages(cache.id)
-    inspectModal.value.packages = res.packages || []
-    inspectModal.value.totalCount = res.totalCount || res.packages?.length || 0
-    inspectModal.value.totalSize = res.totalSize || cache.size
-  } catch (err) {
-    emit('notify', { message: '获取包体明细失败: ' + err.message, type: 'error' })
-  } finally {
-    inspectModal.value.loading = false
+// Manual refresh
+async function handleRefreshCurrent() {
+  if (activeEnvId.value === 'overview') {
+    await loadOverview(true)
+  } else if (activeEnvId.value) {
+    await loadEcosystemDetail(activeEnvId.value, true)
   }
 }
 
-// Prompt delete single cached package
-function promptDeletePackage(pkg) {
-  const targetPaths = pkg.paths && pkg.paths.length > 0 ? pkg.paths.join(',') : pkg.path
-  const desc = pkg.copies > 1 
-    ? `确定要删除该缓存包的所有 ${pkg.copies} 处副本吗？将释放 ${formatBytes(pkg.size)} 空间。`
-    : `确定要删除该缓存包吗？将释放 ${formatBytes(pkg.size)} 空间。`
+// Clean entire ecosystem from overview card
+function promptCleanEnvFromOverview(env) {
+  const ids = overviewData.value?.caches?.filter(c => c.category === env.id && c.reclaimable).map(c => c.id) || []
+  if (ids.length === 0) {
+    emit('notify', { message: `${env.name} 暂无可清理缓存`, type: 'info' })
+    return
+  }
 
   confirmModal.value = {
     visible: true,
-    title: `删除缓存包 ${pkg.name}？`,
-    description: desc,
-    confirmText: '确认删除',
-    type: 'danger',
+    title: `清理 ${env.name} 缓存？`,
+    description: `将清理 ${env.name} 生态下的所有下载包与构建缓存文件。`,
+    confirmText: '开始清理',
+    type: 'warning',
     loading: false,
     details: [
-      { label: '包名', value: pkg.name },
-      { label: '版本', value: pkg.version || '-' },
-      { label: '大小', value: formatBytes(pkg.size) },
-      { label: '路径', value: pkg.path }
+      { label: '生态', value: env.name },
+      { label: '包含缓存', value: `${ids.length} 项` },
+      { label: '预计释放', value: formatBytes(env.cacheSize) }
     ],
     action: async () => {
       confirmModal.value.loading = true
       try {
-        await deleteCachedPackage(inspectModal.value.cacheId, targetPaths)
-        emit('notify', { message: `已成功删除 ${pkg.name}`, type: 'success' })
+        const res = await cleanDevEnvCaches(ids)
+        emit('notify', { message: `${env.name} 缓存清理完成`, type: 'success' })
+        if (res.logs) cleanLog.value = res.logs.join('\n')
         confirmModal.value.visible = false
-        // Refresh inspector list
-        inspectModal.value.packages = inspectModal.value.packages.filter(p => p.name !== pkg.name)
-        inspectModal.value.totalCount = inspectModal.value.packages.length
-        inspectModal.value.totalSize -= pkg.size
-        // Refresh main ecosystem cache data in background
-        loadEcosystemDetail(activeEnvId.value, true)
+        delete ecosystemCache.value[env.id]
+        loadOverview(true)
       } catch (err) {
-        emit('notify', { message: '删除失败: ' + err.message, type: 'error' })
+        emit('notify', { message: '清理失败: ' + err.message, type: 'error' })
       } finally {
         confirmModal.value.loading = false
       }
@@ -215,21 +326,47 @@ function promptDeletePackage(pkg) {
   }
 }
 
-// Watch tab switch to trigger on-demand scan
-watch(activeEnvId, (newId) => {
-  if (newId) {
-    pkgSearch.value = ''
-    loadEcosystemDetail(newId)
+// Clean ALL reclaimable caches across all ecosystems
+function promptCleanAllOverview() {
+  if (!overviewData.value || overviewData.value.totalReclaimable <= 0) {
+    emit('notify', { message: '当前没有可安全释放的缓存', type: 'info' })
+    return
   }
-})
 
-// Manual refresh current ecosystem
-async function handleRefreshCurrent() {
-  if (!activeEnvId.value) return
-  await loadEcosystemDetail(activeEnvId.value, true)
+  const allReclaimable = overviewData.value.caches.filter(c => c.reclaimable)
+  const ids = allReclaimable.map(c => c.id)
+
+  confirmModal.value = {
+    visible: true,
+    title: '一键释放全系统开发环境缓存？',
+    description: '将安全清理所有已探测语言与工具链的下载包、编译碎片及离线缓存。',
+    confirmText: '一键清理',
+    type: 'warning',
+    loading: false,
+    details: [
+      { label: '涵盖生态', value: `${overviewData.value.environments.length} 个环境` },
+      { label: '清理目录', value: `${ids.length} 处缓存` },
+      { label: '预计释放空间', value: formatBytes(overviewData.value.totalReclaimable) }
+    ],
+    action: async () => {
+      confirmModal.value.loading = true
+      try {
+        const res = await cleanDevEnvCaches(ids)
+        emit('notify', { message: '全系统开发环境缓存清理完成', type: 'success' })
+        if (res.logs) cleanLog.value = res.logs.join('\n')
+        confirmModal.value.visible = false
+        ecosystemCache.value = {}
+        loadOverview(true)
+      } catch (err) {
+        emit('notify', { message: '全系统清理失败: ' + err.message, type: 'error' })
+      } finally {
+        confirmModal.value.loading = false
+      }
+    }
+  }
 }
 
-// Clean a single cache
+// Clean a single cache in ecosystem view
 function promptCleanSingle(cache) {
   confirmModal.value = {
     visible: true,
@@ -248,9 +385,7 @@ function promptCleanSingle(cache) {
       try {
         const res = await cleanDevEnvCaches([cache.id])
         emit('notify', { message: `已成功清理 ${cache.name}`, type: 'success' })
-        if (res.logs) {
-          cleanLog.value = res.logs.join('\n')
-        }
+        if (res.logs) cleanLog.value = res.logs.join('\n')
         confirmModal.value.visible = false
         loadEcosystemDetail(activeEnvId.value, true)
       } catch (err) {
@@ -265,7 +400,7 @@ function promptCleanSingle(cache) {
 // Clean all caches for current ecosystem
 function promptCleanCurrentEnv() {
   if (!currentEnv.value) return
-  const envCaches = currentEnvCaches.value
+  const envCaches = currentEnvCaches.value.filter(c => c.reclaimable || c.size > 0)
   if (envCaches.length === 0) {
     emit('notify', { message: `${currentEnv.value.name} 暂无可清理缓存`, type: 'info' })
     return
@@ -291,13 +426,43 @@ function promptCleanCurrentEnv() {
       try {
         const res = await cleanDevEnvCaches(ids)
         emit('notify', { message: `${currentEnv.value.name} 缓存清理完成`, type: 'success' })
-        if (res.logs) {
-          cleanLog.value = res.logs.join('\n')
-        }
+        if (res.logs) cleanLog.value = res.logs.join('\n')
         confirmModal.value.visible = false
         loadEcosystemDetail(activeEnvId.value, true)
       } catch (err) {
         emit('notify', { message: '清理失败: ' + err.message, type: 'error' })
+      } finally {
+        confirmModal.value.loading = false
+      }
+    }
+  }
+}
+
+// Switch active default version
+function promptUseVersion(env, verItem) {
+  if (verItem.isCurrent) return
+
+  confirmModal.value = {
+    visible: true,
+    title: `切换默认版本至 ${verItem.version}？`,
+    description: `系统环境中的 ${env.name} 默认命令将切换指向该版本。`,
+    confirmText: '确认切换',
+    type: 'info',
+    loading: false,
+    details: [
+      { label: '生态', value: env.name },
+      { label: '目标版本', value: verItem.version },
+      { label: '路径', value: verItem.path }
+    ],
+    action: async () => {
+      confirmModal.value.loading = true
+      try {
+        await useDevEnvVersion(env.id, verItem.version)
+        emit('notify', { message: `已成功将默认版本切换为 ${verItem.version}`, type: 'success' })
+        confirmModal.value.visible = false
+        loadEcosystemDetail(activeEnvId.value, true)
+      } catch (err) {
+        emit('notify', { message: '切换版本失败: ' + err.message, type: 'error' })
       } finally {
         confirmModal.value.loading = false
       }
@@ -341,6 +506,216 @@ function promptRemoveVersion(env, verItem) {
   }
 }
 
+// In-place Global Package Actions (Update, Uninstall, Install)
+async function handlePackageUpdate(pkg) {
+  const mgrKey = currentEnv.value.id === 'nodejs' ? 'npm' : (pkg.manager.includes('uv') ? 'uv' : 'pip')
+  const loadKey = `${pkg.name}_update`
+  pkgActionLoading.value[loadKey] = true
+
+  try {
+    const res = await actionDevEnvPackage(mgrKey, 'update', pkg.name)
+    emit('notify', { message: `已成功升级 ${pkg.name}`, type: 'success' })
+    if (res.output) cleanLog.value = res.output
+    await loadEcosystemDetail(activeEnvId.value, true)
+  } catch (err) {
+    emit('notify', { message: `升级 ${pkg.name} 失败: ` + err.message, type: 'error' })
+  } finally {
+    pkgActionLoading.value[loadKey] = false
+  }
+}
+
+function promptPackageUninstall(pkg) {
+  const mgrKey = currentEnv.value.id === 'nodejs' ? 'npm' : (pkg.manager.includes('uv') ? 'uv' : 'pip')
+
+  confirmModal.value = {
+    visible: true,
+    title: `卸载全局工具 ${pkg.name}？`,
+    description: `确定要卸载该全局工具吗？卸载后对应的全局命令将不再可用。`,
+    confirmText: '确认卸载',
+    type: 'danger',
+    loading: false,
+    details: [
+      { label: '包名', value: pkg.name },
+      { label: '当前版本', value: pkg.version },
+      { label: '包管理器', value: pkg.manager }
+    ],
+    action: async () => {
+      confirmModal.value.loading = true
+      try {
+        const res = await actionDevEnvPackage(mgrKey, 'uninstall', pkg.name)
+        emit('notify', { message: `已成功卸载 ${pkg.name}`, type: 'success' })
+        if (res.output) cleanLog.value = res.output
+        confirmModal.value.visible = false
+        await loadEcosystemDetail(activeEnvId.value, true)
+      } catch (err) {
+        emit('notify', { message: '卸载失败: ' + err.message, type: 'error' })
+      } finally {
+        confirmModal.value.loading = false
+      }
+    }
+  }
+}
+
+async function handleInstallGlobalPackage() {
+  const name = installModal.value.pkgName.trim()
+  if (!name) return
+
+  const mgrKey = currentEnv.value.id === 'nodejs' ? 'npm' : 'pip'
+  installModal.value.loading = true
+  try {
+    const res = await actionDevEnvPackage(mgrKey, 'install', name)
+    emit('notify', { message: `已成功安装 ${name}`, type: 'success' })
+    if (res.output) cleanLog.value = res.output
+    installModal.value.visible = false
+    installModal.value.pkgName = ''
+    await loadEcosystemDetail(activeEnvId.value, true)
+  } catch (err) {
+    emit('notify', { message: `安装 ${name} 失败: ` + err.message, type: 'error' })
+  } finally {
+    installModal.value.loading = false
+  }
+}
+
+// Open Cache Packages Inspector
+async function openCacheInspector(cache) {
+  if (cache.canInspect === false) {
+    emit('notify', { message: '该项为构建散列缓存，不支持按单包透视', type: 'info' })
+    return
+  }
+
+  inspectModal.value = {
+    visible: true,
+    loading: true,
+    cacheId: cache.id,
+    cacheName: cache.name,
+    search: '',
+    sort: 'size_desc',
+    currentPage: 1,
+    pageSize: 50,
+    totalCount: 0,
+    totalSize: cache.size,
+    packages: []
+  }
+  selectedInspectPkgs.value = []
+
+  try {
+    const res = await fetchCachePackages(cache.id)
+    inspectModal.value.packages = res.packages || []
+    inspectModal.value.totalCount = res.totalCount || res.packages?.length || 0
+    inspectModal.value.totalSize = res.totalSize || cache.size
+  } catch (err) {
+    emit('notify', { message: '获取包体明细失败: ' + err.message, type: 'error' })
+  } finally {
+    inspectModal.value.loading = false
+  }
+}
+
+// Inspector Selection
+function toggleSelectAllCurrentPage() {
+  const current = paginatedInspectPackages.value.filter(p => p.removable)
+  if (current.length === 0) return
+  if (isAllCurrentPageSelected.value) {
+    selectedInspectPkgs.value = selectedInspectPkgs.value.filter(
+      p => !current.some(c => c.path === p.path)
+    )
+  } else {
+    const toAdd = current.filter(c => !selectedInspectPkgs.value.some(s => s.path === c.path))
+    selectedInspectPkgs.value.push(...toAdd)
+  }
+}
+
+function toggleSelectPkg(pkg) {
+  if (!pkg.removable) return
+  const idx = selectedInspectPkgs.value.findIndex(p => p.path === pkg.path)
+  if (idx >= 0) {
+    selectedInspectPkgs.value.splice(idx, 1)
+  } else {
+    selectedInspectPkgs.value.push(pkg)
+  }
+}
+
+// Prompt delete single cached package
+function promptDeletePackage(pkg) {
+  const targetPaths = pkg.paths && pkg.paths.length > 0 ? pkg.paths.join(',') : pkg.path
+  const desc = pkg.copies > 1 
+    ? `确定要删除该缓存包的所有 ${pkg.copies} 处副本吗？将释放 ${formatBytes(pkg.size)} 空间。`
+    : `确定要删除该缓存包吗？将释放 ${formatBytes(pkg.size)} 空间。`
+
+  confirmModal.value = {
+    visible: true,
+    title: `删除缓存包 ${pkg.name}？`,
+    description: desc,
+    confirmText: '确认删除',
+    type: 'danger',
+    loading: false,
+    details: [
+      { label: '包名', value: pkg.name },
+      { label: '版本', value: pkg.version || '-' },
+      { label: '大小', value: formatBytes(pkg.size) },
+      { label: '路径', value: pkg.path }
+    ],
+    action: async () => {
+      confirmModal.value.loading = true
+      try {
+        await deleteCachedPackage(inspectModal.value.cacheId, targetPaths)
+        emit('notify', { message: `已成功删除 ${pkg.name}`, type: 'success' })
+        confirmModal.value.visible = false
+        // Refresh inspector list
+        inspectModal.value.packages = inspectModal.value.packages.filter(p => p.name !== pkg.name)
+        inspectModal.value.totalCount = inspectModal.value.packages.length
+        inspectModal.value.totalSize -= pkg.size
+        selectedInspectPkgs.value = selectedInspectPkgs.value.filter(p => p.name !== pkg.name)
+        // Refresh main ecosystem cache data in background
+        loadEcosystemDetail(activeEnvId.value, true)
+      } catch (err) {
+        emit('notify', { message: '删除失败: ' + err.message, type: 'error' })
+      } finally {
+        confirmModal.value.loading = false
+      }
+    }
+  }
+}
+
+// Prompt batch delete selected cached packages
+function promptBatchDeletePackages() {
+  if (selectedInspectPkgs.value.length === 0) return
+
+  const count = selectedInspectPkgs.value.length
+  const totalSz = totalSelectedInspectSize.value
+  const allPaths = selectedInspectPkgs.value.flatMap(p => (p.paths && p.paths.length > 0 ? p.paths : [p.path])).join(',')
+
+  confirmModal.value = {
+    visible: true,
+    title: `批量删除选中的 ${count} 个缓存包？`,
+    description: `确定要彻底删除已选中的所有包体缓存吗？此操作不可逆。`,
+    confirmText: '确认批量删除',
+    type: 'danger',
+    loading: false,
+    details: [
+      { label: '包体数量', value: `${count} 个` },
+      { label: '释放空间', value: formatBytes(totalSz) }
+    ],
+    action: async () => {
+      confirmModal.value.loading = true
+      try {
+        await deleteCachedPackage(inspectModal.value.cacheId, allPaths)
+        emit('notify', { message: `已成功批量删除 ${count} 个缓存包`, type: 'success' })
+        confirmModal.value.visible = false
+        const deletedPaths = new Set(selectedInspectPkgs.value.map(p => p.path))
+        inspectModal.value.packages = inspectModal.value.packages.filter(p => !deletedPaths.has(p.path))
+        inspectModal.value.totalCount = inspectModal.value.packages.length
+        inspectModal.value.totalSize -= totalSz
+        selectedInspectPkgs.value = []
+        loadEcosystemDetail(activeEnvId.value, true)
+      } catch (err) {
+        emit('notify', { message: '批量删除失败: ' + err.message, type: 'error' })
+      } finally {
+        confirmModal.value.loading = false
+      }
+    }
+  }
+}
+
 async function handleCopy(text, id) {
   try {
     await navigator.clipboard.writeText(text)
@@ -363,7 +738,7 @@ onMounted(() => {
     <!-- Controls Header (Borderless & Direct) -->
     <div class="flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-3">
       
-      <!-- Left: Clean Ecosystem Tabs (No version noise) -->
+      <!-- Left: Clean Ecosystem Tabs (Pure Routing) -->
       <div class="flex items-center gap-3 flex-wrap">
         
         <div class="flex items-center gap-1 bg-neutral-100 dark:bg-neutral-950 p-1 rounded-xl border border-neutral-200/60 dark:border-neutral-800/60">
@@ -381,7 +756,18 @@ onMounted(() => {
           </button>
         </div>
 
-        <div v-if="currentEnv?.cacheSize > 0" class="hidden sm:flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-neutral-100 dark:bg-neutral-950 text-xs font-mono text-neutral-600 dark:text-neutral-400 border border-neutral-200/60 dark:border-neutral-800/60">
+        <!-- Metric Capsule -->
+        <div 
+          v-if="activeEnvId === 'overview' && overviewData?.totalReclaimable > 0"
+          class="hidden sm:flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-500/10 dark:bg-emerald-950/40 text-xs font-mono text-emerald-600 dark:text-emerald-400 border border-emerald-500/20"
+        >
+          <span>可释放: <strong>{{ formatBytes(overviewData.totalReclaimable) }}</strong></span>
+        </div>
+
+        <div 
+          v-else-if="activeEnvId !== 'overview' && currentEnv?.cacheSize > 0" 
+          class="hidden sm:flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-neutral-100 dark:bg-neutral-950 text-xs font-mono text-neutral-600 dark:text-neutral-400 border border-neutral-200/60 dark:border-neutral-800/60"
+        >
           <span>缓存: <strong class="text-indigo-600 dark:text-indigo-400">{{ formatBytes(currentEnv.cacheSize) }}</strong></span>
         </div>
 
@@ -390,8 +776,19 @@ onMounted(() => {
       <!-- Right: Action Buttons -->
       <div class="flex items-center gap-2 flex-wrap">
         
+        <!-- Overview Cleanup Button -->
         <button
-          v-if="currentEnv?.cacheSize > 0"
+          v-if="activeEnvId === 'overview' && overviewData?.totalReclaimable > 0"
+          @click="promptCleanAllOverview"
+          class="flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium bg-emerald-600 hover:bg-emerald-700 text-white transition-colors btn-interaction whitespace-nowrap cursor-pointer shadow-sm"
+        >
+          <Sparkles class="w-3.5 h-3.5" />
+          <span>全系统安全瘦身</span>
+        </button>
+
+        <!-- Ecosystem Single Cleanup Button -->
+        <button
+          v-else-if="activeEnvId !== 'overview' && currentEnv?.cacheSize > 0"
           @click="promptCleanCurrentEnv"
           class="flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium bg-amber-500/10 hover:bg-amber-500/20 text-amber-600 dark:text-amber-400 border border-amber-500/30 transition-colors btn-interaction whitespace-nowrap cursor-pointer"
         >
@@ -399,13 +796,14 @@ onMounted(() => {
           <span>清理缓存</span>
         </button>
 
+        <!-- Refresh Button -->
         <button
           @click="handleRefreshCurrent"
-          :disabled="detailLoading"
+          :disabled="detailLoading || overviewLoading"
           class="flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium bg-neutral-100 hover:bg-neutral-200 dark:bg-neutral-800 dark:hover:bg-neutral-700 text-neutral-700 dark:text-neutral-300 transition-colors btn-interaction disabled:opacity-50 whitespace-nowrap cursor-pointer"
           title="刷新数据"
         >
-          <RefreshCw class="w-3.5 h-3.5" :class="{ 'animate-spin': detailLoading }" />
+          <RefreshCw class="w-3.5 h-3.5" :class="{ 'animate-spin': detailLoading || overviewLoading }" />
           <span>刷新</span>
         </button>
       </div>
@@ -413,15 +811,160 @@ onMounted(() => {
     </div>
 
     <!-- Skeleton Loading State -->
-    <div v-if="detailLoading && !currentDetail" class="space-y-4 animate-pulse">
-      <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        <div class="card-base p-5 h-44 bg-neutral-100/60 dark:bg-neutral-900/60"></div>
-        <div class="card-base p-5 h-44 bg-neutral-100/60 dark:bg-neutral-900/60"></div>
+    <div v-if="(activeEnvId === 'overview' && overviewLoading && !overviewData) || (activeEnvId !== 'overview' && detailLoading && !currentDetail)" class="space-y-4 animate-pulse">
+      <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+        <div class="card-base p-5 h-28 bg-neutral-100/60 dark:bg-neutral-900/60"></div>
+        <div class="card-base p-5 h-28 bg-neutral-100/60 dark:bg-neutral-900/60"></div>
+        <div class="card-base p-5 h-28 bg-neutral-100/60 dark:bg-neutral-900/60"></div>
       </div>
       <div class="card-base h-48 bg-neutral-100/60 dark:bg-neutral-900/60"></div>
     </div>
 
-    <!-- Active Ecosystem View Content -->
+    <!-- 1. OVERVIEW VIEW (总览看板) -->
+    <div v-else-if="activeEnvId === 'overview'" class="space-y-4">
+      
+      <!-- Metrics Row -->
+      <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+        <!-- Metric 1: Total Cache -->
+        <div class="card-base p-5 flex items-center gap-4">
+          <div class="w-12 h-12 rounded-2xl bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 flex items-center justify-center flex-shrink-0">
+            <HardDrive class="w-6 h-6" />
+          </div>
+          <div>
+            <div class="text-xs text-neutral-400 font-medium">总环境缓存</div>
+            <div class="text-xl font-bold font-mono text-neutral-900 dark:text-white mt-0.5">
+              {{ formatBytes(overviewData?.totalCacheSize || 0) }}
+            </div>
+          </div>
+        </div>
+
+        <!-- Metric 2: Reclaimable -->
+        <div class="card-base p-5 flex items-center gap-4">
+          <div class="w-12 h-12 rounded-2xl bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 flex items-center justify-center flex-shrink-0">
+            <Sparkles class="w-6 h-6" />
+          </div>
+          <div>
+            <div class="text-xs text-neutral-400 font-medium">可安全释放</div>
+            <div class="text-xl font-bold font-mono text-emerald-600 dark:text-emerald-400 mt-0.5">
+              {{ formatBytes(overviewData?.totalReclaimable || 0) }}
+            </div>
+          </div>
+        </div>
+
+        <!-- Metric 3: Active Runtimes -->
+        <div class="card-base p-5 flex items-center gap-4">
+          <div class="w-12 h-12 rounded-2xl bg-purple-500/10 text-purple-600 dark:text-purple-400 flex items-center justify-center flex-shrink-0">
+            <Cpu class="w-6 h-6" />
+          </div>
+          <div>
+            <div class="text-xs text-neutral-400 font-medium">受管环境</div>
+            <div class="text-xl font-bold font-mono text-neutral-900 dark:text-white mt-0.5">
+              {{ overviewData?.detectedCount || 0 }} <span class="text-xs font-normal text-neutral-400 font-sans">个语言/工具链</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Storage Visual Distribution Bar -->
+      <div v-if="overviewData?.totalCacheSize > 0" class="card-base p-4 space-y-2.5">
+        <div class="flex items-center justify-between text-xs">
+          <span class="font-medium text-neutral-500 dark:text-neutral-400">各生态空间占用比例</span>
+          <span class="font-mono text-[11px] text-neutral-400">{{ overviewData.environments.length }} 个受管环境</span>
+        </div>
+        
+        <!-- Multi-segment bar -->
+        <div class="w-full h-3 rounded-full bg-neutral-100 dark:bg-neutral-800 overflow-hidden flex">
+          <div 
+            v-for="item in distributionBars" 
+            :key="item.id"
+            :style="{ width: item.percent + '%' }"
+            :class="item.color"
+            class="h-full transition-all duration-300 hover:opacity-80 cursor-pointer"
+            :title="`${item.name}: ${formatBytes(item.size)} (${item.percent}%)`"
+            @click="activeEnvId = item.id"
+          ></div>
+        </div>
+
+        <!-- Distribution Legend -->
+        <div class="flex items-center gap-4 flex-wrap pt-1 text-xs">
+          <div 
+            v-for="item in distributionBars" 
+            :key="item.id" 
+            @click="activeEnvId = item.id"
+            class="flex items-center gap-1.5 cursor-pointer hover:opacity-80 transition-opacity"
+          >
+            <span class="w-2.5 h-2.5 rounded-full flex-shrink-0" :class="item.color"></span>
+            <span class="font-medium text-neutral-700 dark:text-neutral-300">{{ item.name }}</span>
+            <span class="font-mono text-neutral-400 text-[11px]">{{ formatBytes(item.size) }} ({{ item.percent }}%)</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Ecosystem Matrix Cards (Elastic Layout) -->
+      <div v-if="overviewData?.environments?.length > 0" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+        <div 
+          v-for="env in overviewData.environments" 
+          :key="env.id"
+          class="card-base p-4 flex flex-col justify-between space-y-3 hover:border-neutral-300 dark:hover:border-neutral-700 transition-colors"
+        >
+          <div>
+            <div class="flex items-center justify-between">
+              <div class="flex items-center gap-2">
+                <span class="w-2.5 h-2.5 rounded-full" :class="getCategoryDot(env.id)"></span>
+                <span class="font-bold text-sm text-neutral-900 dark:text-white">{{ env.name }}</span>
+              </div>
+              <span class="font-mono text-xs font-bold text-neutral-900 dark:text-white">
+                {{ formatBytes(env.cacheSize) }}
+              </span>
+            </div>
+            
+            <div class="text-xs text-neutral-400 font-mono mt-1">
+              {{ env.mainVersion || '已安装' }}
+            </div>
+
+            <!-- Toolchain preview badges -->
+            <div class="flex items-center gap-1 flex-wrap mt-2.5">
+              <span 
+                v-for="(ver, tool) in env.tools" 
+                :key="tool" 
+                class="px-1.5 py-0.5 rounded text-[10px] bg-neutral-100 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-300 font-mono"
+              >
+                {{ tool }}
+              </span>
+            </div>
+          </div>
+
+          <div class="flex items-center justify-between pt-2 border-t border-neutral-100 dark:border-neutral-800/80">
+            <button 
+              @click="activeEnvId = env.id" 
+              class="text-xs font-medium text-indigo-600 dark:text-indigo-400 hover:underline cursor-pointer"
+            >
+              查看详情 →
+            </button>
+            <button 
+              v-if="env.cacheSize > 0"
+              @click="promptCleanEnvFromOverview(env)" 
+              class="p-1 rounded text-neutral-400 hover:text-amber-600 dark:hover:text-amber-400 transition-colors cursor-pointer"
+              title="清理该生态缓存"
+            >
+              <Trash2 class="w-3.5 h-3.5" />
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Zero-State Silence Fallback -->
+      <div v-else-if="overviewData && overviewData.environments.length === 0" class="card-base p-12 text-center text-neutral-400 font-sans space-y-3">
+        <Package class="w-10 h-10 mx-auto text-neutral-300 dark:text-neutral-700" />
+        <div class="font-medium text-sm text-neutral-700 dark:text-neutral-300">本机未检测到受管开发环境</div>
+        <p class="text-xs text-neutral-400 max-w-md mx-auto">
+          系统支持自动探测管理 Node.js、Python、Go 和 Rust。您可在系统中安装对应的运行时或版本管理工具后刷新查看。
+        </p>
+      </div>
+
+    </div>
+
+    <!-- 2. SINGLE ECOSYSTEM VIEW (单生态详情) -->
     <div v-else-if="currentEnv" class="space-y-4">
       
       <!-- Top 2-Column Overview Cards -->
@@ -453,7 +996,7 @@ onMounted(() => {
             <div class="flex items-center justify-between text-xs font-medium text-neutral-500 dark:text-neutral-400">
               <span class="flex items-center gap-1.5">
                 <Layers class="w-3.5 h-3.5 text-neutral-400" />
-                <span>已安装</span>
+                <span>已安装版本</span>
               </span>
             </div>
 
@@ -475,6 +1018,18 @@ onMounted(() => {
 
                 <div class="flex items-center gap-1.5 flex-shrink-0">
                   <span class="text-[10px] text-neutral-400">{{ formatBytes(ver.size) }}</span>
+                  
+                  <!-- Switch to Default Version Button -->
+                  <button
+                    v-if="!ver.isCurrent"
+                    @click="promptUseVersion(currentEnv, ver)"
+                    class="p-1 hover:bg-emerald-50 dark:hover:bg-emerald-950/50 rounded text-neutral-400 hover:text-emerald-600 dark:hover:text-emerald-400 transition-colors cursor-pointer"
+                    title="设为当前默认版本"
+                  >
+                    <CheckCircle2 class="w-3 h-3" />
+                  </button>
+
+                  <!-- Remove Version Button -->
                   <button
                     v-if="!ver.isCurrent"
                     @click="promptRemoveVersion(currentEnv, ver)"
@@ -510,7 +1065,7 @@ onMounted(() => {
             <div class="flex items-center gap-1.5 flex-wrap pt-1">
               <span 
                 v-for="(ver, tool) in currentEnv.tools" 
-                :key="tool"
+                :key="tool" 
                 class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg bg-neutral-100 dark:bg-neutral-800/70 text-neutral-700 dark:text-neutral-300 font-mono text-[11px] border border-neutral-200/80 dark:border-neutral-700/80"
               >
                 <strong class="font-semibold text-neutral-900 dark:text-white">{{ tool }}</strong>
@@ -602,8 +1157,9 @@ onMounted(() => {
                 <!-- Actions: Inspect Packages + Clean -->
                 <td class="py-3 px-4 text-right whitespace-nowrap font-sans">
                   <div class="flex items-center justify-end gap-1">
-                    <!-- Inspect Packages Button (Icon only) -->
+                    <!-- Inspect Packages Button (Icon only if canInspect) -->
                     <button
+                      v-if="cache.canInspect !== false"
                       @click="openCacheInspector(cache)"
                       :disabled="cache.size === 0"
                       class="p-1.5 rounded hover:bg-neutral-200 dark:hover:bg-neutral-800 text-neutral-400 hover:text-neutral-700 dark:hover:text-neutral-200 transition-colors disabled:opacity-30 cursor-pointer"
@@ -635,25 +1191,39 @@ onMounted(() => {
         </div>
       </div>
 
-      <!-- Bottom Detailed Section 2: Global Tools (全局工具) -->
-      <div v-if="currentEnv.globalPkgs?.length > 0" class="card-base overflow-hidden">
+      <!-- Bottom Detailed Section 2: Global Tools (全局工具，支持管理闭环) -->
+      <div class="card-base overflow-hidden">
         <div class="px-5 py-3 border-b border-neutral-200 dark:border-neutral-800 flex items-center justify-between bg-neutral-50/50 dark:bg-neutral-950/40">
           <div class="flex items-center gap-2">
             <Package class="w-4 h-4 text-purple-500" />
             <h4 class="font-bold text-xs text-neutral-900 dark:text-white">全局工具</h4>
+            <span class="text-xs text-neutral-400 font-mono">({{ currentEnv.globalPkgs?.length || 0 }})</span>
           </div>
 
-          <!-- Search filter -->
-          <div class="relative max-w-xs">
-            <Search class="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-neutral-400" />
-            <input
-              v-model="pkgSearch"
-              type="text"
-              placeholder="搜索..."
-              class="w-36 pl-8 pr-7 py-1 text-xs rounded-lg bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 text-neutral-900 dark:text-white placeholder:text-neutral-400 focus:outline-none"
-            />
-            <button v-if="pkgSearch" @click="pkgSearch = ''" class="absolute right-2 top-1/2 -translate-y-1/2 text-neutral-400 hover:text-neutral-600 dark:hover:text-neutral-200">
-              <X class="w-3 h-3" />
+          <div class="flex items-center gap-2">
+            <!-- Search filter -->
+            <div class="relative max-w-xs">
+              <Search class="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-neutral-400" />
+              <input
+                v-model="pkgSearch"
+                type="text"
+                placeholder="搜索..."
+                class="w-36 pl-8 pr-7 py-1 text-xs rounded-lg bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 text-neutral-900 dark:text-white placeholder:text-neutral-400 focus:outline-none"
+              />
+              <button v-if="pkgSearch" @click="pkgSearch = ''" class="absolute right-2 top-1/2 -translate-y-1/2 text-neutral-400 hover:text-neutral-600 dark:hover:text-neutral-200">
+                <X class="w-3 h-3" />
+              </button>
+            </div>
+
+            <!-- Install global package button -->
+            <button
+              v-if="currentEnv.id === 'nodejs' || currentEnv.id === 'python'"
+              @click="installModal.visible = true"
+              class="flex items-center gap-1 px-2.5 py-1 text-xs font-medium rounded-lg bg-neutral-100 hover:bg-neutral-200 dark:bg-neutral-800 dark:hover:bg-neutral-700 text-neutral-700 dark:text-neutral-200 transition-colors cursor-pointer"
+              title="安装全局工具"
+            >
+              <Plus class="w-3.5 h-3.5" />
+              <span>安装</span>
             </button>
           </div>
         </div>
@@ -663,34 +1233,57 @@ onMounted(() => {
             <thead class="bg-neutral-50 dark:bg-neutral-950/80 border-b border-neutral-200 dark:border-neutral-800 text-neutral-500 dark:text-neutral-400 font-medium select-none whitespace-nowrap">
               <tr>
                 <th class="py-3 px-4">名称</th>
-                <th class="py-3 px-4 w-40">版本</th>
-                <th class="py-3 px-4 w-48">来源</th>
+                <th class="py-3 px-4 w-36">版本</th>
+                <th class="py-3 px-4 w-36">来源</th>
+                <th class="py-3 px-4 text-right w-24">操作</th>
               </tr>
             </thead>
             <tbody class="divide-y divide-neutral-100 dark:divide-neutral-800/60 font-mono">
               <tr 
                 v-for="pkg in filteredPackages" 
                 :key="pkg.name"
-                class="hover:bg-neutral-50/80 dark:hover:bg-neutral-800/30 transition-colors"
+                class="hover:bg-neutral-50/80 dark:hover:bg-neutral-800/30 transition-colors group"
               >
-                <td class="py-3 px-4 font-bold text-neutral-900 dark:text-white">
+                <td class="py-2.5 px-4 font-bold text-neutral-900 dark:text-white">
                   <div class="flex items-center gap-2">
-                    <Package class="w-3.5 h-3.5 text-neutral-400" />
+                    <Package class="w-3.5 h-3.5 text-neutral-400 flex-shrink-0" />
                     <span>{{ pkg.name }}</span>
                   </div>
                 </td>
-                <td class="py-3 px-4 text-neutral-700 dark:text-neutral-300">
+                <td class="py-2.5 px-4 text-neutral-700 dark:text-neutral-300">
                   {{ pkg.version }}
                 </td>
-                <td class="py-3 px-4 text-neutral-400 text-[11px]">
+                <td class="py-2.5 px-4 text-neutral-400 text-[11px]">
                   <span class="px-1.5 py-0.5 rounded bg-neutral-100 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-300">
                     {{ pkg.manager }}
                   </span>
                 </td>
+                <td class="py-2.5 px-4 text-right whitespace-nowrap font-sans">
+                  <div class="flex items-center justify-end gap-1">
+                    <!-- Update button -->
+                    <button
+                      @click="handlePackageUpdate(pkg)"
+                      :disabled="pkgActionLoading[`${pkg.name}_update`]"
+                      class="p-1 hover:bg-neutral-200 dark:hover:bg-neutral-800 rounded text-neutral-400 hover:text-indigo-600 dark:hover:text-indigo-400 transition-colors cursor-pointer"
+                      title="升级至最新版本"
+                    >
+                      <RefreshCw class="w-3.5 h-3.5" :class="{ 'animate-spin': pkgActionLoading[`${pkg.name}_update`] }" />
+                    </button>
+
+                    <!-- Uninstall button -->
+                    <button
+                      @click="promptPackageUninstall(pkg)"
+                      class="p-1 hover:bg-rose-50 dark:hover:bg-rose-950/50 rounded text-neutral-400 hover:text-rose-600 dark:hover:text-rose-400 transition-colors cursor-pointer"
+                      title="卸载该工具"
+                    >
+                      <Trash2 class="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </td>
               </tr>
 
               <tr v-if="filteredPackages.length === 0">
-                <td colspan="3" class="py-8 text-center text-neutral-400 font-sans">
+                <td colspan="4" class="py-8 text-center text-neutral-400 font-sans">
                   {{ pkgSearch ? '无匹配项' : '无全局工具' }}
                 </td>
               </tr>
@@ -706,14 +1299,17 @@ onMounted(() => {
       <div class="flex items-center justify-between pb-2 mb-2 border-b border-neutral-800 text-neutral-400">
         <span class="flex items-center gap-1.5 font-bold">
           <Terminal class="w-3.5 h-3.5 text-neutral-400" />
-          <span>日志</span>
+          <span>执行日志</span>
         </span>
-        <button @click="cleanLog = ''" class="hover:text-white text-[11px] cursor-pointer">清空</button>
+        <div class="flex items-center gap-2">
+          <button @click="handleCopy(cleanLog, 'clean_log')" class="hover:text-white text-[11px] cursor-pointer">复制</button>
+          <button @click="cleanLog = ''" class="hover:text-white text-[11px] cursor-pointer">清空</button>
+        </div>
       </div>
-      <pre class="whitespace-pre-wrap leading-relaxed max-h-48 overflow-y-auto">{{ cleanLog }}</pre>
+      <pre class="whitespace-pre-wrap leading-relaxed max-h-48 overflow-y-auto custom-scrollbar">{{ cleanLog }}</pre>
     </div>
 
-    <!-- Package Cache Deep Inspector Modal -->
+    <!-- Package Cache Deep Inspector Modal (Enhanced with Multi-select, Sorting, Pagination) -->
     <Teleport to="body">
       <div 
         v-if="inspectModal.visible"
@@ -741,14 +1337,24 @@ onMounted(() => {
               </div>
             </div>
 
-            <!-- Search and Close -->
+            <!-- Actions: Sorting, Search and Close -->
             <div class="flex items-center gap-2 flex-shrink-0">
-              <div class="relative w-48 sm:w-60">
+              <!-- Sort selection -->
+              <select
+                v-model="inspectModal.sort"
+                class="px-2.5 py-1.5 text-xs rounded-xl bg-white dark:bg-neutral-950 border border-neutral-200 dark:border-neutral-800 text-neutral-700 dark:text-neutral-300 focus:outline-none cursor-pointer"
+              >
+                <option value="size_desc">按体积从大到小</option>
+                <option value="size_asc">按体积从小到大</option>
+                <option value="name_asc">按包名字母排序</option>
+              </select>
+
+              <div class="relative w-44 sm:w-56">
                 <Search class="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-neutral-400" />
                 <input
                   v-model="inspectModal.search"
                   type="text"
-                  placeholder="搜索缓存包名 / 版本..."
+                  placeholder="搜索缓存包名..."
                   class="w-full pl-8 pr-7 py-1.5 text-xs rounded-xl bg-white dark:bg-neutral-950 border border-neutral-200 dark:border-neutral-800 text-neutral-900 dark:text-white placeholder:text-neutral-400 focus:outline-none"
                 />
                 <button v-if="inspectModal.search" @click="inspectModal.search = ''" class="absolute right-2.5 top-1/2 -translate-y-1/2 text-neutral-400 hover:text-neutral-600">
@@ -765,7 +1371,19 @@ onMounted(() => {
             </div>
           </div>
 
-          <!-- Body: Packages Table -->
+          <!-- CAS Notice banner if non-removable -->
+          <div 
+            v-if="!inspectModal.loading && inspectModal.packages.length > 0 && !hasAnyRemovablePackages"
+            class="px-4 py-2.5 bg-indigo-50/70 dark:bg-indigo-950/30 border-b border-indigo-100 dark:border-indigo-900/40 text-xs text-indigo-800 dark:text-indigo-300 flex items-center justify-between gap-3 flex-shrink-0"
+          >
+            <div class="flex items-center gap-2 min-w-0">
+              <Info class="w-4 h-4 text-indigo-500 flex-shrink-0" />
+              <span class="truncate">该缓存采用内容寻址存储(CAS)与硬链接机制，单独删除碎片会损坏项目依赖。</span>
+            </div>
+            <span class="text-indigo-600 dark:text-indigo-400 text-[11px] flex-shrink-0 font-medium">请在概览页点击「清理」执行全局 prune 深度修剪</span>
+          </div>
+
+          <!-- Body: Packages Table with Selection & Pagination -->
           <div class="flex-1 overflow-y-auto p-0 custom-scrollbar">
             <!-- Loading -->
             <div v-if="inspectModal.loading" class="p-12 text-center text-xs text-neutral-400 space-y-2">
@@ -777,6 +1395,17 @@ onMounted(() => {
             <table v-else class="w-full text-left text-xs">
               <thead class="sticky top-0 bg-neutral-50 dark:bg-neutral-950/90 border-b border-neutral-200 dark:border-neutral-800 text-neutral-500 dark:text-neutral-400 font-medium select-none whitespace-nowrap z-10">
                 <tr>
+                  <th class="py-3 px-3 w-10 text-center">
+                    <button 
+                      v-if="hasRemovableOnCurrentPage"
+                      @click="toggleSelectAllCurrentPage" 
+                      class="text-neutral-400 hover:text-neutral-700 dark:hover:text-neutral-200 cursor-pointer"
+                    >
+                      <CheckSquare v-if="isAllCurrentPageSelected" class="w-4 h-4 text-indigo-500" />
+                      <Square v-else class="w-4 h-4" />
+                    </button>
+                    <span v-else class="text-neutral-300 dark:text-neutral-700 select-none">-</span>
+                  </th>
                   <th class="py-3 px-4">包名 / 模块路径</th>
                   <th class="py-3 px-4 w-32">版本 / 类型</th>
                   <th class="py-3 px-4 w-28">大小</th>
@@ -786,10 +1415,24 @@ onMounted(() => {
               </thead>
               <tbody class="divide-y divide-neutral-100 dark:divide-neutral-800/60 font-mono">
                 <tr 
-                  v-for="pkg in filteredInspectPackages" 
+                  v-for="pkg in paginatedInspectPackages" 
                   :key="pkg.path"
                   class="hover:bg-neutral-50/80 dark:hover:bg-neutral-800/30 transition-colors group"
+                  :class="{ 'bg-indigo-50/40 dark:bg-indigo-950/20': selectedInspectPkgs.some(s => s.path === pkg.path) }"
                 >
+                  <!-- Checkbox -->
+                  <td class="py-2.5 px-3 text-center">
+                    <button 
+                      v-if="pkg.removable"
+                      @click="toggleSelectPkg(pkg)"
+                      class="text-neutral-400 hover:text-neutral-700 dark:hover:text-neutral-200 cursor-pointer"
+                    >
+                      <CheckSquare v-if="selectedInspectPkgs.some(s => s.path === pkg.path)" class="w-4 h-4 text-indigo-500" />
+                      <Square v-else class="w-4 h-4" />
+                    </button>
+                    <span v-else class="text-neutral-300 dark:text-neutral-700 text-xs select-none" title="该条目受全局 CAS 索引保护，请使用统一清理命令修剪">-</span>
+                  </td>
+
                   <!-- Name -->
                   <td class="py-2.5 px-4 font-sans font-bold text-neutral-900 dark:text-white max-w-xs truncate" :title="pkg.name">
                     {{ pkg.name }}
@@ -828,7 +1471,7 @@ onMounted(() => {
                     </div>
                   </td>
 
-                  <!-- Delete button -->
+                  <!-- Delete single button -->
                   <td class="py-2.5 px-4 text-right whitespace-nowrap font-sans">
                     <button
                       v-if="pkg.removable"
@@ -838,11 +1481,14 @@ onMounted(() => {
                     >
                       <Trash2 class="w-3.5 h-3.5" />
                     </button>
+                    <span v-else class="text-[11px] text-neutral-400 dark:text-neutral-500 select-none" title="由内容寻址(CAS)或全局硬链接管理，请使用统一清理命令释放">
+                      受保护
+                    </span>
                   </td>
                 </tr>
 
                 <tr v-if="filteredInspectPackages.length === 0">
-                  <td colspan="5" class="py-12 text-center text-neutral-400 font-sans">
+                  <td colspan="6" class="py-12 text-center text-neutral-400 font-sans">
                     {{ inspectModal.search ? '未找到匹配的缓存包' : '该目录暂无可展示的独立包体' }}
                   </td>
                 </tr>
@@ -850,14 +1496,101 @@ onMounted(() => {
             </table>
           </div>
 
-          <!-- Footer -->
-          <div class="p-3.5 px-5 border-t border-neutral-200 dark:border-neutral-800 flex items-center justify-between text-xs text-neutral-400 bg-neutral-50/50 dark:bg-neutral-950/40">
-            <span>支持按包名快速检索与单包精准删除</span>
-            <button 
-              @click="inspectModal.visible = false"
-              class="px-3.5 py-1.5 rounded-xl bg-neutral-900 dark:bg-neutral-100 text-white dark:text-neutral-900 font-semibold cursor-pointer"
+          <!-- Footer with Batch Actions & Pagination -->
+          <div class="p-3 px-5 border-t border-neutral-200 dark:border-neutral-800 flex items-center justify-between text-xs text-neutral-500 bg-neutral-50/50 dark:bg-neutral-950/40 flex-wrap gap-2">
+            <!-- Left: Batch Selection Status -->
+            <div class="flex items-center gap-3">
+              <span v-if="selectedInspectPkgs.length > 0" class="font-mono text-neutral-800 dark:text-neutral-200">
+                已选 <strong>{{ selectedInspectPkgs.length }}</strong> 项 (共 {{ formatBytes(totalSelectedInspectSize) }})
+              </span>
+              <span v-else>
+                共 {{ filteredInspectPackages.length }} 个包体
+              </span>
+
+              <button
+                v-if="selectedInspectPkgs.length > 0"
+                @click="promptBatchDeletePackages"
+                class="px-3 py-1 rounded-lg bg-rose-600 hover:bg-rose-700 text-white font-medium transition-colors cursor-pointer flex items-center gap-1.5"
+              >
+                <Trash2 class="w-3 h-3" />
+                <span>批量清理</span>
+              </button>
+            </div>
+
+            <!-- Right: Pagination & Done -->
+            <div class="flex items-center gap-3">
+              <!-- Pagination controls -->
+              <div v-if="totalInspectPages > 1" class="flex items-center gap-1 font-mono">
+                <button
+                  @click="inspectModal.currentPage--"
+                  :disabled="inspectModal.currentPage <= 1"
+                  class="p-1 rounded hover:bg-neutral-200 dark:hover:bg-neutral-800 disabled:opacity-30 cursor-pointer"
+                >
+                  <ChevronLeft class="w-4 h-4" />
+                </button>
+                <span class="px-2">{{ inspectModal.currentPage }} / {{ totalInspectPages }}</span>
+                <button
+                  @click="inspectModal.currentPage++"
+                  :disabled="inspectModal.currentPage >= totalInspectPages"
+                  class="p-1 rounded hover:bg-neutral-200 dark:hover:bg-neutral-800 disabled:opacity-30 cursor-pointer"
+                >
+                  <ChevronRight class="w-4 h-4" />
+                </button>
+              </div>
+
+              <button 
+                @click="inspectModal.visible = false"
+                class="px-3.5 py-1.5 rounded-xl bg-neutral-900 dark:bg-neutral-100 text-white dark:text-neutral-900 font-semibold cursor-pointer"
+              >
+                完成
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </Teleport>
+
+    <!-- Global Package Quick Install Modal -->
+    <Teleport to="body">
+      <div 
+        v-if="installModal.visible"
+        class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/15 dark:bg-black/35 backdrop-blur-md animate-in fade-in"
+      >
+        <div class="w-full max-w-md bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 rounded-2xl shadow-2xl p-5 space-y-4 animate-in zoom-in-95">
+          <div class="flex items-center justify-between">
+            <h3 class="font-bold text-sm text-neutral-900 dark:text-white">
+              安装全局工具 ({{ currentEnv?.id === 'nodejs' ? 'npm' : 'pip' }})
+            </h3>
+            <button @click="installModal.visible = false" class="text-neutral-400 hover:text-neutral-700 dark:hover:text-neutral-200">
+              <X class="w-4 h-4" />
+            </button>
+          </div>
+
+          <div class="space-y-1.5">
+            <label class="text-xs text-neutral-500">包名</label>
+            <input
+              v-model="installModal.pkgName"
+              @keydown.enter="handleInstallGlobalPackage"
+              type="text"
+              placeholder="例如 tsx / pytest..."
+              class="w-full px-3 py-2 text-xs rounded-xl bg-neutral-50 dark:bg-neutral-950 border border-neutral-200 dark:border-neutral-800 text-neutral-900 dark:text-white placeholder:text-neutral-400 focus:outline-none"
+            />
+          </div>
+
+          <div class="flex items-center justify-end gap-2 pt-2">
+            <button
+              @click="installModal.visible = false"
+              class="px-3.5 py-1.5 text-xs rounded-xl bg-neutral-100 dark:bg-neutral-800 text-neutral-700 dark:text-neutral-300 font-medium cursor-pointer"
             >
-              完成
+              取消
+            </button>
+            <button
+              @click="handleInstallGlobalPackage"
+              :disabled="!installModal.pkgName.trim() || installModal.loading"
+              class="px-4 py-1.5 text-xs rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-medium transition-colors disabled:opacity-50 flex items-center gap-1.5 cursor-pointer"
+            >
+              <RefreshCw v-if="installModal.loading" class="w-3.5 h-3.5 animate-spin" />
+              <span>{{ installModal.loading ? '正在安装...' : '安装' }}</span>
             </button>
           </div>
         </div>

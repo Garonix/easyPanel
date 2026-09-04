@@ -91,6 +91,8 @@ func SetupRouter(r *gin.Engine) {
 		api.POST("/devenv/cache/package/delete", handleDevEnvDeleteCachedPackage)
 		api.POST("/devenv/clean", handleDevEnvClean)
 		api.POST("/devenv/version/remove", handleDevEnvRemoveVersion)
+		api.POST("/devenv/version/use", handleDevEnvUseVersion)
+		api.POST("/devenv/package/action", handleDevEnvPackageAction)
 
 		// Terminal
 		api.GET("/terminal/ws", terminal.HandleHostTerminal)
@@ -194,6 +196,44 @@ func handleDevEnvRemoveVersion(c *gin.Context) {
 	}
 
 	c.JSON(http.StatusOK, gin.H{"message": fmt.Sprintf("已成功卸载版本 %s", req.Version)})
+}
+
+func handleDevEnvUseVersion(c *gin.Context) {
+	var req struct {
+		Category string `json:"category"`
+		Version  string `json:"version"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil || req.Category == "" || req.Version == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "请提供生态分类与版本名"})
+		return
+	}
+
+	if err := devenv.DefaultManager.UseVersion(req.Category, req.Version); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{"message": fmt.Sprintf("已成功切换 %s 默认版本为 %s", req.Category, req.Version)})
+}
+
+func handleDevEnvPackageAction(c *gin.Context) {
+	var req struct {
+		Manager string `json:"manager"`
+		Action  string `json:"action"`
+		Name    string `json:"name"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil || req.Manager == "" || req.Action == "" || req.Name == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "请提供包管理器、操作类型与包名"})
+		return
+	}
+
+	output, err := devenv.DefaultManager.ActionPackage(req.Manager, req.Action, req.Name)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error(), "output": output})
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{"message": fmt.Sprintf("操作成功: %s %s", req.Action, req.Name), "output": output})
 }
 
 func handleSystemOverview(c *gin.Context) {

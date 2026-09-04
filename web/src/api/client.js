@@ -560,3 +560,25 @@ export async function deleteCachedPackage(cacheId, path) {
   if (!res.ok) throw new Error(data.error || 'Failed to delete cached package')
   return data
 }
+
+export async function useDevEnvVersion(category, version) {
+  const res = await apiFetch(`${API_BASE}/devenv/version/use`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ category, version })
+  })
+  const data = await res.json()
+  if (!res.ok) throw new Error(data.error || 'Failed to switch version')
+  return data
+}
+
+export async function actionDevEnvPackage(manager, action, name) {
+  const res = await apiFetch(`${API_BASE}/devenv/package/action`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ manager, action, name })
+  })
+  const data = await res.json()
+  if (!res.ok) throw new Error(data.error || 'Failed to execute package action')
+  return data
+}
