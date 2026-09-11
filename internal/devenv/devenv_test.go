@@ -107,3 +107,43 @@ func TestSetRegistry(t *testing.T) {
 	_ = DefaultManager.SetRegistry("golang", origGo)
 	t.Logf("Restored Go registry to: %s", origGo)
 }
+
+func TestVersionMeta(t *testing.T) {
+	// 1. Node.js
+	nodeMeta, err := DefaultManager.GetEcosystemVersionMeta("nodejs")
+	if err != nil {
+		t.Fatalf("GetEcosystemVersionMeta nodejs failed: %v", err)
+	}
+	t.Logf("[Node.js] Manager: %s, Installed: %v, AvailCount: %d, InstCount: %d",
+		nodeMeta.ManagerName, nodeMeta.ManagerInstalled, len(nodeMeta.AvailableVersions), len(nodeMeta.InstalledVersions))
+	for _, av := range nodeMeta.AvailableVersions {
+		t.Logf("   Node Avail: %s (%s, tag: %s, inst: %v)", av.Version, av.Name, av.Tag, av.Installed)
+	}
+
+	// 2. Python
+	pyMeta, err := DefaultManager.GetEcosystemVersionMeta("python")
+	if err != nil {
+		t.Fatalf("GetEcosystemVersionMeta python failed: %v", err)
+	}
+	t.Logf("[Python] Manager: %s, Installed: %v, AvailCount: %d, InstCount: %d",
+		pyMeta.ManagerName, pyMeta.ManagerInstalled, len(pyMeta.AvailableVersions), len(pyMeta.InstalledVersions))
+	for _, av := range pyMeta.AvailableVersions {
+		t.Logf("   Python Avail: %s (%s, tag: %s, inst: %v)", av.Version, av.Name, av.Tag, av.Installed)
+	}
+
+	// 3. Rust
+	rustMeta, err := DefaultManager.GetEcosystemVersionMeta("rust")
+	if err != nil {
+		t.Fatalf("GetEcosystemVersionMeta rust failed: %v", err)
+	}
+	t.Logf("[Rust] Manager: %s, Installed: %v, AvailCount: %d, InstCount: %d",
+		rustMeta.ManagerName, rustMeta.ManagerInstalled, len(rustMeta.AvailableVersions), len(rustMeta.InstalledVersions))
+
+	// 4. Go
+	goMeta, err := DefaultManager.GetEcosystemVersionMeta("golang")
+	if err != nil {
+		t.Fatalf("GetEcosystemVersionMeta golang failed: %v", err)
+	}
+	t.Logf("[Go] Current: %s, Latest: %s", goMeta.CurrentVersion, goMeta.AvailableVersions[0].Version)
+}
+

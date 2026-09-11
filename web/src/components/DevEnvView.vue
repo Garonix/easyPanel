@@ -40,6 +40,9 @@ import {
   fetchDevEnvRegistries,
   setDevEnvRegistry,
   testDevEnvRegistry,
+  fetchDevEnvVersionMeta,
+  installDevEnvVersion,
+  bootstrapDevEnvToolchain,
   formatBytes 
 } from '../api/client'
 import ConfirmModal from './ConfirmModal.vue'
@@ -96,6 +99,19 @@ const confirmModal = ref({
   details: [],
   action: null
 })
+
+// Version Management & Toolchain Bootstrapping State
+const versionMeta = ref(null)
+const versionMetaLoading = ref(false)
+const installModal = ref({
+  visible: false,
+  category: '',
+  customInput: '',
+  loading: false,
+  installingVersion: ''
+})
+const bootstrapping = ref(false)
+const upgradingGo = ref(false)
 
 // Current ecosystem data
 const currentDetail = computed(() => {
@@ -369,6 +385,7 @@ watch(activeEnvId, (newId) => {
   } else if (newId) {
     pkgSearch.value = ''
     loadEcosystemDetail(newId)
+    loadVersionMeta(newId)
     const currReg = registries.value[newId]?.currentRegistry
     if (currReg && !latencyMap.value[currReg]) {
       testUrlLatency(currReg)
@@ -383,6 +400,114 @@ async function handleRefreshCurrent() {
     await loadOverview(true)
   } else if (activeEnvId.value) {
     await loadEcosystemDetail(activeEnvId.value, true)
+    await loadVersionMeta(activeEnvId.value, true)
+  }
+}
+
+// Version management actions
+async function loadVersionMeta(category, forceRefresh = false) {
+  if (!category || category === 'overview' || category === 'system') {
+    versionMeta.value = null
+    return
+  }
+  versionMetaLoading.value = true
+  try {
+    const meta = await fetchDevEnvVersionMeta(category)
+    versionMeta.value = meta
+  } catch (err) {
+    console.warn('获取版本元数据失败', err)
+  } finally {
+    versionMetaLoading.value = false
+  }
+}
+
+function openInstallModal(category) {
+  installModal.value = {
+    visible: true,
+    category: category,
+    customInput: '',
+    loading: false,
+    installingVersion: ''
+  }
+  loadVersionMeta(category)
+}
+
+async function handleInstallVersion(category, targetVersion) {
+  if (!targetVersion) return
+  installModal.value.loading = true
+  installModal.value.installingVersion = targetVersion
+  try {
+    const res = await installDevEnvVersion(category, targetVersion)
+    emit('notify', { message: res.message || `已成功安装 ${targetVersion}`, type: 'success' })
+    if (res.logs) cleanLog.value = res.logs
+    installModal.value.visible = false
+    delete ecosystemCache.value[category]
+    await loadEcosystemDetail(category, true)
+    await loadVersionMeta(category, true)
+  } catch (err) {
+    emit('notify', { message: `安装失败: ${err.message}`, type: 'error' })
+  } finally {
+    installModal.value.loading = false
+    installModal.value.installingVersion = ''
+  }
+}
+
+async function handleBootstrapToolchain(category) {
+  bootstrapping.value = true
+  try {
+    const res = await bootstrapDevEnvToolchain(category)
+    emit('notify', { message: res.message || '自举安装完成', type: 'success' })
+    if (res.logs) cleanLog.value = res.logs
+    delete ecosystemCache.value[category]
+    await loadEcosystemDetail(category, true)
+    await loadVersionMeta(category, true)
+  } catch (err) {
+    emit('notify', { message: `自举安装失败: ${err.message}`, type: 'error' })
+  } finally {
+    bootstrapping.value = false
+  }
+}
+
+const goLatestIsNewer = computed(() => {
+  if (activeEnvId.value !== 'golang' || !versionMeta.value) return false
+  const avail = versionMeta.value.availableVersions?.[0]?.version
+  const curr = currentEnv.value?.mainVersion
+  if (!avail || !curr) return false
+  return avail !== curr
+})
+
+async function handleUpgradeGo() {
+  const latestVer = versionMeta.value?.availableVersions?.[0]?.version
+  if (!latestVer) {
+    emit('notify', { message: '正在探测最新 Go 版本...', type: 'info' })
+    await loadVersionMeta('golang', true)
+    return
+  }
+  confirmModal.value = {
+    visible: true,
+    title: `确认升级 Go 至 ${latestVer}？`,
+    description: `系统将从国内官方镜像下载 ${latestVer} 并覆盖升级 /usr/local/go（原版本将自动备份为 /usr/local/go.easypanel.bak）。`,
+    type: 'primary',
+    confirmText: '立即升级',
+    loading: false,
+    action: async () => {
+      confirmModal.value.loading = true
+      upgradingGo.value = true
+      try {
+        const res = await installDevEnvVersion('golang', latestVer)
+        emit('notify', { message: res.message || 'Go 升级完成', type: 'success' })
+        if (res.logs) cleanLog.value = res.logs
+        confirmModal.value.visible = false
+        delete ecosystemCache.value['golang']
+        await loadEcosystemDetail('golang', true)
+        await loadVersionMeta('golang', true)
+      } catch (err) {
+        emit('notify', { message: `升级失败: ${err.message}`, type: 'error' })
+      } finally {
+        confirmModal.value.loading = false
+        upgradingGo.value = false
+      }
+    }
   }
 }
 
@@ -540,10 +665,14 @@ function promptCleanCurrentEnv() {
 function promptUseVersion(env, verItem) {
   if (verItem.isCurrent) return
 
+  const desc = env.id === 'python' 
+    ? `将通过 uv python pin --global 设置为 uv run 及全局默认解释器版本。`
+    : `系统环境中的 ${env.name} 默认命令将切换指向该版本。`
+
   confirmModal.value = {
     visible: true,
     title: `切换默认版本至 ${verItem.version}？`,
-    description: `系统环境中的 ${env.name} 默认命令将切换指向该版本。`,
+    description: desc,
     confirmText: '确认切换',
     type: 'info',
     loading: false,
@@ -558,7 +687,9 @@ function promptUseVersion(env, verItem) {
         await useDevEnvVersion(env.id, verItem.version)
         emit('notify', { message: `已成功将默认版本切换为 ${verItem.version}`, type: 'success' })
         confirmModal.value.visible = false
-        loadEcosystemDetail(activeEnvId.value, true)
+        delete ecosystemCache.value[activeEnvId.value]
+        await loadEcosystemDetail(activeEnvId.value, true)
+        await loadVersionMeta(activeEnvId.value, true)
       } catch (err) {
         emit('notify', { message: '切换版本失败: ' + err.message, type: 'error' })
       } finally {
@@ -1124,47 +1255,7 @@ onMounted(() => {
         </div>
       </div>
 
-      <!-- Overview Registries Quick Switch Card -->
-      <div v-if="Object.keys(registries).length > 0" class="card-base p-5 space-y-3 font-sans">
-        <div class="flex items-center justify-between pb-3 border-b border-neutral-100 dark:border-neutral-800/80">
-          <div class="flex items-center gap-2.5">
-            <Globe class="w-4 h-4 text-indigo-500" />
-            <h3 class="font-bold text-sm text-neutral-900 dark:text-white">各生态镜像加速源速览</h3>
-          </div>
-          <span class="text-xs text-neutral-400">点击各生态卡片可一键切换或输入私有源</span>
-        </div>
 
-        <div 
-          class="grid gap-3 overflow-x-auto custom-scrollbar pb-1 min-w-0" 
-          :style="registriesGridStyle"
-        >
-          <div 
-            v-for="reg in orderedRegistries" 
-            :key="reg.cat"
-            @click="activeEnvId = reg.cat"
-            class="p-3.5 rounded-xl bg-neutral-50/70 dark:bg-neutral-950/40 border border-neutral-200/70 dark:border-neutral-800/70 hover:border-indigo-500/40 transition-all cursor-pointer group flex flex-col justify-between gap-2 min-w-[170px]"
-          >
-            <div class="flex items-center justify-between">
-              <span class="font-bold text-xs text-neutral-900 dark:text-white flex items-center gap-1.5">
-                <span class="w-2 h-2 rounded-full" :class="getCategoryDot(reg.cat)"></span>
-                {{ reg.name.split(' ')[0] }}
-              </span>
-              <span 
-                class="px-1.5 py-0.2 rounded text-[10px] font-mono"
-                :class="reg.isCustom ? 'bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20' : 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20'"
-              >
-                {{ reg.isCustom ? '自定义' : '预设源' }}
-              </span>
-            </div>
-            <div class="text-[11px] font-mono text-neutral-600 dark:text-neutral-300 truncate" :title="reg.currentRegistry">
-              {{ reg.currentRegistry }}
-            </div>
-            <div class="text-[10px] text-indigo-600 dark:text-indigo-400 font-medium group-hover:translate-x-0.5 transition-transform flex items-center justify-end">
-              管理镜像源 →
-            </div>
-          </div>
-        </div>
-      </div>
 
       <!-- Zero-State Silence Fallback -->
       <div v-else-if="overviewData && overviewData.environments.length === 0" class="card-base p-12 text-center text-neutral-400 font-sans space-y-3">
@@ -1204,13 +1295,91 @@ onMounted(() => {
             </div>
           </div>
 
-          <!-- Installed Versions List -->
-          <div class="pt-2 border-t border-neutral-100 dark:border-neutral-800/80 space-y-2">
+          <!-- Installed Versions List & Version Management -->
+          <div class="pt-2 border-t border-neutral-100 dark:border-neutral-800/80 space-y-2.5">
             <div class="flex items-center justify-between text-xs font-medium text-neutral-500 dark:text-neutral-400">
               <span class="flex items-center gap-1.5">
                 <Layers class="w-3.5 h-3.5 text-neutral-400" />
-                <span>已安装版本</span>
+                <span>版本管理 ({{ currentEnv.versions?.length || 1 }})</span>
               </span>
+
+              <!-- Action Controls Area -->
+              <div class="flex items-center gap-2">
+                <!-- Toolchain Bootstrap Button (e.g. Python missing uv) -->
+                <button
+                  v-if="versionMeta?.canBootstrap"
+                  @click="handleBootstrapToolchain(currentEnv.id)"
+                  :disabled="bootstrapping"
+                  class="px-2 py-0.5 rounded text-[11px] font-semibold bg-amber-500/10 text-amber-600 dark:text-amber-400 hover:bg-amber-500/20 border border-amber-500/20 transition-colors cursor-pointer flex items-center gap-1"
+                >
+                  <Zap class="w-3 h-3" />
+                  <span>{{ bootstrapping ? '正在安装...' : `安装 ${versionMeta.managerName}` }}</span>
+                </button>
+
+                <!-- Install New Version (nodejs, python, rust) -->
+                <button
+                  v-if="currentEnv.id !== 'system' && currentEnv.id !== 'golang'"
+                  @click="openInstallModal(currentEnv.id)"
+                  class="px-2 py-0.5 rounded text-[11px] font-semibold bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 hover:bg-indigo-500/20 border border-indigo-500/20 transition-colors cursor-pointer flex items-center gap-1"
+                >
+                  <Plus class="w-3 h-3" />
+                  <span>安装新版本</span>
+                </button>
+
+                <!-- Go Upgrade / Check -->
+                <button
+                  v-else-if="currentEnv.id === 'golang'"
+                  @click="handleUpgradeGo"
+                  :disabled="upgradingGo"
+                  class="px-2 py-0.5 rounded text-[11px] font-semibold transition-colors cursor-pointer flex items-center gap-1"
+                  :class="goLatestIsNewer 
+                    ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-500/20 border border-emerald-500/20' 
+                    : 'bg-neutral-100 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-300 hover:bg-neutral-200 dark:hover:bg-neutral-700'"
+                >
+                  <RefreshCw class="w-3 h-3" :class="{ 'animate-spin': upgradingGo }" />
+                  <span>{{ upgradingGo ? '升级中...' : (goLatestIsNewer ? `升级至 ${versionMeta?.availableVersions?.[0]?.version}` : '检测最新版') }}</span>
+                </button>
+              </div>
+            </div>
+
+            <!-- Toolchain Bootstrapping Card (Zero-noise progressive disclosure) -->
+            <div v-if="versionMeta?.canBootstrap" class="p-3 rounded-xl bg-amber-50/70 dark:bg-amber-950/30 border border-amber-200/80 dark:border-amber-800/60 text-xs space-y-1.5">
+              <div class="flex items-center justify-between">
+                <div class="flex items-center gap-1.5 font-bold text-amber-800 dark:text-amber-200">
+                  <Sparkles class="w-3.5 h-3.5 text-amber-500" />
+                  <span>推荐安装 {{ versionMeta.managerName }} 现代化工具链</span>
+                </div>
+                <button
+                  @click="handleBootstrapToolchain(currentEnv.id)"
+                  :disabled="bootstrapping"
+                  class="px-2.5 py-1 rounded-lg text-xs font-semibold bg-amber-500 text-white hover:bg-amber-600 disabled:opacity-50 transition-colors cursor-pointer"
+                >
+                  {{ bootstrapping ? '正在安装...' : `一键安装 ${versionMeta.managerName}` }}
+                </button>
+              </div>
+              <p class="text-[11px] text-amber-700/80 dark:text-amber-300/80 leading-relaxed">
+                {{ versionMeta.bootstrapTip }}
+              </p>
+            </div>
+
+            <!-- Go Upgrade Notice Banner -->
+            <div v-else-if="currentEnv.id === 'golang' && goLatestIsNewer" class="p-3 rounded-xl bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-200/80 dark:border-emerald-800/60 text-xs flex items-center justify-between">
+              <div class="space-y-0.5">
+                <div class="font-bold text-emerald-800 dark:text-emerald-200 flex items-center gap-1.5">
+                  <ArrowUpCircle class="w-3.5 h-3.5 text-emerald-500" />
+                  <span>发现官方最新稳定版: {{ versionMeta.availableVersions[0].version }}</span>
+                </div>
+                <div class="text-[11px] text-emerald-700/80 dark:text-emerald-300/80 font-mono">
+                  当前系统版本: {{ currentEnv.mainVersion }}
+                </div>
+              </div>
+              <button
+                @click="handleUpgradeGo"
+                :disabled="upgradingGo"
+                class="px-2.5 py-1 rounded-lg text-xs font-semibold bg-emerald-600 text-white hover:bg-emerald-700 disabled:opacity-50 transition-colors cursor-pointer"
+              >
+                {{ upgradingGo ? '升级中...' : '一键升级' }}
+              </button>
             </div>
 
             <!-- Multi-version list -->
@@ -1231,14 +1400,14 @@ onMounted(() => {
                 </div>
 
                 <div class="flex items-center gap-1.5 flex-shrink-0">
-                  <span class="text-[10px] text-neutral-400">{{ formatBytes(ver.size) }}</span>
+                  <span v-if="ver.size > 0" class="text-[10px] text-neutral-400">{{ formatBytes(ver.size) }}</span>
                   
                   <!-- Switch to Default Version Button -->
                   <button
-                    v-if="!ver.isCurrent"
+                    v-if="!ver.isCurrent && (currentEnv.id === 'nodejs' || currentEnv.id === 'rust' || currentEnv.id === 'python')"
                     @click="promptUseVersion(currentEnv, ver)"
                     class="p-1 hover:bg-emerald-50 dark:hover:bg-emerald-950/50 rounded text-neutral-400 hover:text-emerald-600 dark:hover:text-emerald-400 transition-colors cursor-pointer"
-                    title="设为当前默认版本"
+                    :title="currentEnv.id === 'python' ? '设为 uv 全局默认版本' : '设为当前默认版本'"
                   >
                     <CheckCircle2 class="w-3 h-3" />
                   </button>
@@ -1261,10 +1430,10 @@ onMounted(() => {
               <div class="flex items-center gap-2 truncate">
                 <span class="w-2 h-2 rounded-full bg-emerald-500 flex-shrink-0"></span>
                 <span class="font-bold text-neutral-800 dark:text-neutral-200 truncate">{{ currentEnv.mainVersion || '已安装' }}</span>
-                <span class="text-[10px] text-neutral-400 font-sans">单一版本</span>
+                <span class="text-[10px] text-neutral-400 font-sans">当前版本</span>
               </div>
               <span class="text-[10px] text-neutral-400 font-mono">
-                {{ currentEnv.binPath?.includes('.nvm') ? 'NVM 托管' : currentEnv.binPath?.includes('.cargo') ? 'Cargo 托管' : '系统原生' }}
+                {{ currentEnv.id === 'nodejs' && currentEnv.binPath?.includes('.nvm') ? 'NVM 托管' : currentEnv.id === 'rust' ? 'Rustup 托管' : currentEnv.id === 'python' && currentEnv.tools?.uv ? 'uv 托管' : '系统底座' }}
               </span>
             </div>
           </div>
@@ -1908,7 +2077,145 @@ onMounted(() => {
       </div>
     </Teleport>
 
+    <!-- Install New Version Modal (Node.js / Python / Rust) -->
+    <Teleport to="body">
+      <div 
+        v-if="installModal.visible"
+        class="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6 bg-black/20 dark:bg-black/40 backdrop-blur-md transition-all duration-200 animate-in fade-in"
+      >
+        <div 
+          class="w-full max-w-xl bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 rounded-2xl shadow-2xl overflow-hidden flex flex-col font-sans animate-in zoom-in-95 duration-200"
+        >
+          <!-- Modal Header -->
+          <div class="p-4 sm:p-5 border-b border-neutral-200 dark:border-neutral-800 flex items-center justify-between bg-neutral-50/50 dark:bg-neutral-950/40">
+            <div class="flex items-center gap-3">
+              <div class="w-9 h-9 rounded-xl bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 flex items-center justify-center flex-shrink-0">
+                <Layers class="w-4 h-4" />
+              </div>
+              <div>
+                <h3 class="font-bold text-sm text-neutral-900 dark:text-white">
+                  安装 {{ installModal.category === 'nodejs' ? 'Node.js' : installModal.category === 'python' ? 'Python' : 'Rust 工具链' }} 新版本
+                </h3>
+                <p class="text-[11px] text-neutral-400 font-mono mt-0.5">
+                  通过 {{ versionMeta?.managerName || '包管理器' }} 极速拉取并自动配置环境变量
+                </p>
+              </div>
+            </div>
 
+            <button 
+              @click="installModal.visible = false"
+              :disabled="installModal.loading"
+              class="p-2 rounded-xl text-neutral-400 hover:text-neutral-700 dark:hover:text-neutral-200 hover:bg-neutral-100 dark:hover:bg-neutral-800 transition-colors cursor-pointer"
+            >
+              <X class="w-4 h-4" />
+            </button>
+          </div>
+
+          <!-- Modal Body -->
+          <div class="p-5 space-y-4 max-h-[70vh] overflow-y-auto custom-scrollbar">
+            <!-- Loading versions state -->
+            <div v-if="versionMetaLoading && !versionMeta" class="py-8 text-center text-xs text-neutral-400 space-y-2">
+              <RefreshCw class="w-5 h-5 animate-spin mx-auto text-indigo-500" />
+              <div>正在获取可用版本索引...</div>
+            </div>
+
+            <template v-else>
+              <!-- 1. Presets / Recommended Versions Grid -->
+              <div class="space-y-2">
+                <div class="text-xs font-semibold text-neutral-700 dark:text-neutral-300 flex items-center justify-between">
+                  <span>推荐与常用版本</span>
+                  <span class="text-[11px] text-neutral-400 font-normal">已自动应用镜像源加速</span>
+                </div>
+
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <div 
+                    v-for="item in versionMeta?.availableVersions || []"
+                    :key="item.version"
+                    class="p-3 rounded-xl border transition-all flex items-center justify-between gap-2"
+                    :class="item.installed 
+                      ? 'bg-neutral-50/60 dark:bg-neutral-950/40 border-neutral-200/60 dark:border-neutral-800/60 opacity-85' 
+                      : 'bg-white dark:bg-neutral-900 border-neutral-200 dark:border-neutral-800 hover:border-indigo-400 dark:hover:border-indigo-600'"
+                  >
+                    <div class="min-w-0 space-y-0.5">
+                      <div class="flex items-center gap-1.5 flex-wrap">
+                        <span class="font-bold text-xs font-mono text-neutral-900 dark:text-white truncate">
+                          {{ item.version }}
+                        </span>
+                        <span 
+                          v-if="item.tag"
+                          class="px-1.5 py-0.2 rounded text-[10px] font-sans font-medium"
+                          :class="item.tag.includes('推荐') || item.tag === 'LTS'
+                            ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20' 
+                            : 'bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 border border-indigo-500/20'"
+                        >
+                          {{ item.tag }}
+                        </span>
+                      </div>
+                      <div class="text-[11px] text-neutral-400 truncate" :title="item.name">
+                        {{ item.name }}
+                      </div>
+                    </div>
+
+                    <!-- Action -->
+                    <div class="flex-shrink-0">
+                      <span v-if="item.installed" class="text-[11px] text-neutral-400 font-sans flex items-center gap-1">
+                        <Check class="w-3 h-3 text-emerald-500" />
+                        <span>已安装</span>
+                      </span>
+                      <button
+                        v-else
+                        @click="handleInstallVersion(installModal.category, item.version)"
+                        :disabled="installModal.loading"
+                        class="px-2.5 py-1 rounded-lg text-xs font-semibold bg-neutral-900 dark:bg-neutral-100 text-white dark:text-neutral-900 hover:bg-indigo-600 dark:hover:bg-indigo-400 dark:hover:text-white transition-colors cursor-pointer disabled:opacity-40"
+                      >
+                        <span v-if="installModal.installingVersion === item.version">安装中...</span>
+                        <span v-else>安装</span>
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <!-- 2. Custom Version Input -->
+              <div class="pt-3 border-t border-neutral-100 dark:border-neutral-800/80 space-y-2">
+                <div class="text-xs font-semibold text-neutral-700 dark:text-neutral-300">
+                  指定其他版本
+                </div>
+                <div class="flex items-center gap-2">
+                  <input
+                    v-model="installModal.customInput"
+                    type="text"
+                    :placeholder="installModal.category === 'nodejs' ? '如: 20.18.0 或 22.14.0' : installModal.category === 'python' ? '如: 3.10 或 3.12' : '如: nightly 或 beta'"
+                    class="flex-1 px-3 py-1.5 text-xs rounded-xl bg-neutral-50 dark:bg-neutral-950 border border-neutral-200 dark:border-neutral-800 text-neutral-900 dark:text-white font-mono focus:outline-none focus:border-indigo-500"
+                    :disabled="installModal.loading"
+                    @keyup.enter="handleInstallVersion(installModal.category, installModal.customInput.trim())"
+                  />
+                  <button
+                    @click="handleInstallVersion(installModal.category, installModal.customInput.trim())"
+                    :disabled="!installModal.customInput.trim() || installModal.loading"
+                    class="px-4 py-1.5 rounded-xl text-xs font-semibold bg-neutral-900 dark:bg-neutral-100 text-white dark:text-neutral-900 hover:bg-neutral-800 dark:hover:bg-neutral-200 disabled:opacity-40 transition-colors cursor-pointer"
+                  >
+                    {{ installModal.installingVersion === installModal.customInput.trim() ? '安装中...' : '下载安装' }}
+                  </button>
+                </div>
+              </div>
+            </template>
+          </div>
+
+          <!-- Modal Footer -->
+          <div class="p-3 px-5 border-t border-neutral-200 dark:border-neutral-800 flex items-center justify-between text-xs text-neutral-400 bg-neutral-50/50 dark:bg-neutral-950/40">
+            <span>下载耗时视网络状况约需 10~30 秒，完成后自动生效</span>
+            <button 
+              @click="installModal.visible = false"
+              :disabled="installModal.loading"
+              class="px-3.5 py-1.5 rounded-xl text-xs font-medium text-neutral-600 dark:text-neutral-300 hover:bg-neutral-200 dark:hover:bg-neutral-800 transition-colors cursor-pointer"
+            >
+              关闭
+            </button>
+          </div>
+        </div>
+      </div>
+    </Teleport>
 
     <!-- Reusable Confirmation Modal -->
     <ConfirmModal

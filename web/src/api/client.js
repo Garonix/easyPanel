@@ -615,3 +615,32 @@ export async function testDevEnvRegistry(url) {
   return data
 }
 
+export async function fetchDevEnvVersionMeta(category) {
+  const res = await apiFetch(`${API_BASE}/devenv/version/meta?category=${encodeURIComponent(category)}`)
+  const data = await res.json()
+  if (!res.ok) throw new Error(data.error || 'Failed to fetch version metadata')
+  return data
+}
+
+export async function installDevEnvVersion(category, version) {
+  const res = await apiFetch(`${API_BASE}/devenv/version/install`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ category, version })
+  })
+  const data = await res.json()
+  if (!res.ok) throw new Error(data.error || 'Failed to install version')
+  return data
+}
+
+export async function bootstrapDevEnvToolchain(category) {
+  const res = await apiFetch(`${API_BASE}/devenv/toolchain/bootstrap`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ category })
+  })
+  const data = await res.json()
+  if (!res.ok) throw new Error(data.error || 'Failed to bootstrap toolchain')
+  return data
+}
+

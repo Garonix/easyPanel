@@ -96,6 +96,9 @@ func SetupRouter(r *gin.Engine) {
 		api.GET("/devenv/registries", handleDevEnvRegistries)
 		api.POST("/devenv/registry/set", handleDevEnvSetRegistry)
 		api.POST("/devenv/registry/test", handleDevEnvTestRegistry)
+		api.GET("/devenv/version/meta", handleDevEnvVersionMeta)
+		api.POST("/devenv/version/install", handleDevEnvInstallVersion)
+		api.POST("/devenv/toolchain/bootstrap", handleDevEnvBootstrapToolchain)
 
 		// Terminal
 		api.GET("/terminal/ws", terminal.HandleHostTerminal)
@@ -1240,5 +1243,61 @@ func handleUploadFile(c *gin.Context) {
 	}
 
 	c.JSON(http.StatusOK, gin.H{"message": "文件上传成功", "path": destPath})
+}
+
+func handleDevEnvVersionMeta(c *gin.Context) {
+	category := c.Query("category")
+	if category == "" {
+		category = "nodejs"
+	}
+	meta, err := devenv.DefaultManager.GetEcosystemVersionMeta(category)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, meta)
+}
+
+func handleDevEnvInstallVersion(c *gin.Context) {
+	var req struct {
+		Category string `json:"category"`
+		Version  string `json:"version"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil || req.Category == "" || req.Version == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "请提供生态分类与版本名"})
+		return
+	}
+
+	out, err := devenv.DefaultManager.InstallVersion(req.Category, req.Version)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error(), "logs": out})
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"message": fmt.Sprintf("已成功安装 %s 版本 %s", req.Category, req.Version),
+		"logs":    out,
+	})
+}
+
+func handleDevEnvBootstrapToolchain(c *gin.Context) {
+	var req struct {
+		Category string `json:"category"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil || req.Category == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "请提供生态分类"})
+		return
+	}
+
+	out, err := devenv.DefaultManager.BootstrapToolchain(req.Category)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error(), "logs": out})
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"message": fmt.Sprintf("已成功完成 %s 核心管理器自举安装", req.Category),
+		"logs":    out,
+	})
 }
 

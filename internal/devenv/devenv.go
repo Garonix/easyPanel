@@ -1478,6 +1478,11 @@ func (m *DevEnvManager) scanPython() (RuntimeEnv, []CacheItem) {
 	}
 
 	uvPythonDir := filepath.Join(m.userHome, ".local", "share", "uv", "python")
+	pinnedVer := ""
+	if pinData, pinErr := os.ReadFile(filepath.Join(m.userHome, ".config", "uv", ".python-version")); pinErr == nil {
+		pinnedVer = strings.TrimSpace(string(pinData))
+	}
+
 	if entries, err := os.ReadDir(uvPythonDir); err == nil {
 		type vResult struct {
 			item VersionItem
@@ -1491,13 +1496,17 @@ func (m *DevEnvManager) scanPython() (RuntimeEnv, []CacheItem) {
 					defer uvWg.Done()
 					vPath := filepath.Join(uvPythonDir, vName)
 					vSize, _ := fastDirSize(vPath)
+					isCurr := false
+					if pinnedVer != "" {
+						isCurr = (pinnedVer == vName || strings.Contains(vName, pinnedVer) || strings.HasPrefix(vName, "cpython-"+pinnedVer))
+					}
 					uvCh <- vResult{
 						item: VersionItem{
 							Version:   vName,
 							Path:      vPath,
 							Size:      vSize,
 							SizeMB:    float64(vSize) / (1024 * 1024),
-							IsCurrent: false,
+							IsCurrent: isCurr,
 						},
 					}
 				}(e.Name())
@@ -1508,6 +1517,13 @@ func (m *DevEnvManager) scanPython() (RuntimeEnv, []CacheItem) {
 
 		for r := range uvCh {
 			env.Versions = append(env.Versions, r.item)
+			if r.item.IsCurrent {
+				clean := strings.TrimPrefix(r.item.Version, "cpython-")
+				if idx := strings.Index(clean, "-"); idx > 0 {
+					clean = clean[:idx]
+				}
+				env.MainVersion = clean
+			}
 		}
 		sort.Slice(env.Versions, func(i, j int) bool {
 			return env.Versions[i].Version > env.Versions[j].Version
@@ -1789,6 +1805,17 @@ func (m *DevEnvManager) RemoveVersion(category, version string) error {
 			return fmt.Errorf("未找到对应的 Python 版本目录: %s", version)
 		}
 
+	case "rust":
+		rustupPath, _ := exec.LookPath("rustup")
+		if rustupPath == "" {
+			rustupPath = filepath.Join(m.userHome, ".cargo", "bin", "rustup")
+		}
+		cmd := exec.Command(rustupPath, "toolchain", "uninstall", version)
+		out, runErr := cmd.CombinedOutput()
+		if runErr != nil {
+			return fmt.Errorf("卸载 Rust 工具链失败: %s", string(out))
+		}
+
 	default:
 		return fmt.Errorf("不支持卸载该生态的版本: %s", category)
 	}
@@ -1820,6 +1847,37 @@ func (m *DevEnvManager) UseVersion(category, version string) error {
 			return nil
 		}
 		return fmt.Errorf("未检测到 NVM 环境，无法自动切换默认版本")
+
+	case "rust":
+		rustupPath, _ := exec.LookPath("rustup")
+		if rustupPath == "" {
+			rustupPath = filepath.Join(m.userHome, ".cargo", "bin", "rustup")
+		}
+		cmd := exec.Command(rustupPath, "default", version)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			return fmt.Errorf("切换 Rust 默认工具链失败: %s", string(out))
+		}
+		m.InvalidateDevEnvCache()
+		return nil
+
+	case "python":
+		uvPath, err := exec.LookPath("uv")
+		if err != nil {
+			uvLocal := filepath.Join(m.userHome, ".local", "bin", "uv")
+			if _, statErr := os.Stat(uvLocal); statErr == nil {
+				uvPath = uvLocal
+			}
+		}
+		if uvPath != "" {
+			cmd := exec.Command(uvPath, "python", "pin", "--global", version)
+			cmd.Env = append(os.Environ(), "HOME="+m.userHome)
+			if out, err := cmd.CombinedOutput(); err != nil {
+				return fmt.Errorf("设置 uv 全局默认 Python 版本失败: %s", string(out))
+			}
+			m.InvalidateDevEnvCache()
+			return nil
+		}
+		return fmt.Errorf("未检测到 uv 工具链，无法切换全局 Python 版本")
 
 	default:
 		return fmt.Errorf("暂不支持切换该生态的版本: %s", category)
