@@ -124,6 +124,23 @@ const currentRegistryInfo = computed(() => {
   return registries.value[activeEnvId.value] || null
 })
 
+const orderedRegistries = computed(() => {
+  if (!registries.value) return []
+  const order = ['system', 'nodejs', 'python', 'golang', 'rust']
+  const res = []
+  for (const cat of order) {
+    if (registries.value[cat]) {
+      res.push({ cat, ...registries.value[cat] })
+    }
+  }
+  for (const cat in registries.value) {
+    if (!order.includes(cat)) {
+      res.push({ cat, ...registries.value[cat] })
+    }
+  }
+  return res
+})
+
 // Ecosystem disk usage distribution bars for overview
 const distributionBars = computed(() => {
   if (!overviewData.value?.environments || overviewData.value.totalCacheSize <= 0) {
@@ -153,21 +170,26 @@ const topConsumers = computed(() => {
     .slice(0, 3)
 })
 
-// Elastic grid layout classes based on active item count
-const overviewGridColsClass = computed(() => {
-  const count = overviewData.value?.environments?.length || 0
-  if (count <= 1) return 'grid grid-cols-1'
-  if (count === 2) return 'grid grid-cols-1 md:grid-cols-2'
-  if (count === 3) return 'grid grid-cols-1 md:grid-cols-3'
-  return 'grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4'
+// Elastic single-row adaptive grid layouts (never wrap, always 1 row)
+const overviewGridStyle = computed(() => {
+  const count = overviewData.value?.environments?.length || 1
+  return {
+    gridTemplateColumns: `repeat(${count}, minmax(170px, 1fr))`
+  }
 })
 
-const registriesGridColsClass = computed(() => {
-  const count = Object.keys(registries.value || {}).length
-  if (count <= 1) return 'grid grid-cols-1'
-  if (count === 2) return 'grid grid-cols-1 sm:grid-cols-2'
-  if (count === 3) return 'grid grid-cols-1 sm:grid-cols-3'
-  return 'grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4'
+const registriesGridStyle = computed(() => {
+  const count = Object.keys(registries.value || {}).length || 1
+  return {
+    gridTemplateColumns: `repeat(${count}, minmax(170px, 1fr))`
+  }
+})
+
+const presetsGridStyle = computed(() => {
+  const count = currentRegistryInfo.value?.presets?.length || 4
+  return {
+    gridTemplateColumns: `repeat(${count}, minmax(150px, 1fr))`
+  }
 })
 
 // Fastest registry preset based on tested latency
@@ -259,6 +281,7 @@ function getCategoryDot(cat) {
     case 'python': return 'bg-blue-500'
     case 'golang': return 'bg-cyan-500'
     case 'rust': return 'bg-amber-500'
+    case 'system': return 'bg-violet-500'
     default: return 'bg-purple-500'
   }
 }
@@ -269,6 +292,7 @@ function getCategoryBarColor(cat) {
     case 'python': return 'bg-blue-500'
     case 'golang': return 'bg-cyan-500'
     case 'rust': return 'bg-amber-500'
+    case 'system': return 'bg-violet-500'
     default: return 'bg-indigo-500'
   }
 }
@@ -1043,12 +1067,16 @@ onMounted(() => {
         </div>
       </div>
 
-      <!-- Ecosystem Matrix Cards (Elastic Layout) -->
-      <div v-if="overviewData?.environments?.length > 0" :class="overviewGridColsClass" class="gap-4">
+      <!-- Ecosystem Matrix Cards (Elastic Single-Row Layout) -->
+      <div 
+        v-if="overviewData?.environments?.length > 0" 
+        class="grid gap-4 overflow-x-auto custom-scrollbar pb-1 min-w-0" 
+        :style="overviewGridStyle"
+      >
         <div 
           v-for="env in overviewData.environments" 
           :key="env.id"
-          class="card-base p-4 flex flex-col justify-between space-y-3 hover:border-neutral-300 dark:hover:border-neutral-700 transition-colors"
+          class="card-base p-4 flex flex-col justify-between space-y-3 hover:border-neutral-300 dark:hover:border-neutral-700 transition-colors min-w-[170px]"
         >
           <div>
             <div class="flex items-center justify-between">
@@ -1106,16 +1134,19 @@ onMounted(() => {
           <span class="text-xs text-neutral-400">点击各生态卡片可一键切换或输入私有源</span>
         </div>
 
-        <div :class="registriesGridColsClass" class="gap-3">
+        <div 
+          class="grid gap-3 overflow-x-auto custom-scrollbar pb-1 min-w-0" 
+          :style="registriesGridStyle"
+        >
           <div 
-            v-for="(reg, cat) in registries" 
-            :key="cat"
-            @click="activeEnvId = cat"
-            class="p-3.5 rounded-xl bg-neutral-50/70 dark:bg-neutral-950/40 border border-neutral-200/70 dark:border-neutral-800/70 hover:border-indigo-500/40 transition-all cursor-pointer group flex flex-col justify-between gap-2"
+            v-for="reg in orderedRegistries" 
+            :key="reg.cat"
+            @click="activeEnvId = reg.cat"
+            class="p-3.5 rounded-xl bg-neutral-50/70 dark:bg-neutral-950/40 border border-neutral-200/70 dark:border-neutral-800/70 hover:border-indigo-500/40 transition-all cursor-pointer group flex flex-col justify-between gap-2 min-w-[170px]"
           >
             <div class="flex items-center justify-between">
               <span class="font-bold text-xs text-neutral-900 dark:text-white flex items-center gap-1.5">
-                <span class="w-2 h-2 rounded-full" :class="getCategoryDot(cat)"></span>
+                <span class="w-2 h-2 rounded-full" :class="getCategoryDot(reg.cat)"></span>
                 {{ reg.name.split(' ')[0] }}
               </span>
               <span 
@@ -1368,13 +1399,16 @@ onMounted(() => {
           </div>
         </div>
 
-        <!-- Presets Grid -->
-        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+        <!-- Presets Grid (Elastic Single-Row Layout) -->
+        <div 
+          class="grid gap-2.5 overflow-x-auto custom-scrollbar pb-1 min-w-0" 
+          :style="presetsGridStyle"
+        >
           <div
             v-for="preset in currentRegistryInfo.presets"
             :key="preset.id"
             @click="handleSwitchRegistry(currentRegistryInfo.category, preset.url)"
-            class="p-3 rounded-xl border transition-all cursor-pointer group flex flex-col justify-between gap-1.5 relative overflow-hidden"
+            class="p-3 rounded-xl border transition-all cursor-pointer group flex flex-col justify-between gap-1.5 relative overflow-hidden min-w-[150px]"
             :class="isCurrentPreset(currentRegistryInfo.currentRegistry, preset.url) 
               ? 'bg-indigo-50/50 dark:bg-indigo-950/20 border-indigo-500/40 dark:border-indigo-500/40 ring-1 ring-indigo-500/20' 
               : 'bg-neutral-50/60 dark:bg-neutral-950/40 border-neutral-200/70 dark:border-neutral-800/70 hover:border-neutral-300 dark:hover:border-neutral-700'"
@@ -1516,7 +1550,7 @@ onMounted(() => {
         <div class="px-5 py-3 border-b border-neutral-200 dark:border-neutral-800 flex items-center justify-between bg-neutral-50/50 dark:bg-neutral-950/40">
           <div class="flex items-center gap-2">
             <Package class="w-4 h-4 text-purple-500" />
-            <h4 class="font-bold text-xs text-neutral-900 dark:text-white">全局工具</h4>
+            <h4 class="font-bold text-xs text-neutral-900 dark:text-white">{{ currentEnv.id === 'system' ? '基础构建底座' : '全局工具' }}</h4>
             <span class="text-xs text-neutral-400 font-mono">({{ currentEnv.globalPkgs?.length || 0 }})</span>
           </div>
 
@@ -1570,7 +1604,11 @@ onMounted(() => {
                   </span>
                 </td>
                 <td class="py-2.5 px-4 text-right whitespace-nowrap font-sans">
-                  <div class="flex items-center justify-end gap-1">
+                  <!-- System base tools are immutable -->
+                  <span v-if="currentEnv.id === 'system'" class="text-[11px] text-neutral-400 font-sans select-none">
+                    系统底座
+                  </span>
+                  <div v-else class="flex items-center justify-end gap-1">
                     <!-- Update button -->
                     <button
                       @click="handlePackageUpdate(pkg)"

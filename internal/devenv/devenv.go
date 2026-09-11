@@ -120,7 +120,19 @@ func NewDevEnvManager() *DevEnvManager {
 func (m *DevEnvManager) GetFastRuntimes() []RuntimeSummary {
 	var list []RuntimeSummary
 
-	// 1. Node.js
+	// 1. System OS Package Manager (Base Infrastructure)
+	osInfo := getOSInfo()
+	if osInfo.PkgManagerBin != "" {
+		list = append(list, RuntimeSummary{
+			ID:          "system",
+			Name:        "系统",
+			Installed:   true,
+			MainVersion: osInfo.PrettyName,
+			BinPath:     osInfo.PkgManagerBin,
+		})
+	}
+
+	// 2. Node.js
 	if nodePath, err := exec.LookPath("node"); err == nil {
 		ver := runCmdFast("node", "-v")
 		list = append(list, RuntimeSummary{
@@ -140,7 +152,7 @@ func (m *DevEnvManager) GetFastRuntimes() []RuntimeSummary {
 		})
 	}
 
-	// 2. Python
+	// 3. Python
 	if pyPath, err := exec.LookPath("python3"); err == nil {
 		ver := strings.TrimPrefix(runCmdFast("python3", "--version"), "Python ")
 		list = append(list, RuntimeSummary{
@@ -161,7 +173,7 @@ func (m *DevEnvManager) GetFastRuntimes() []RuntimeSummary {
 		})
 	}
 
-	// 3. Go
+	// 4. Go
 	if goPath, err := exec.LookPath("go"); err == nil {
 		out := runCmdFast("go", "version")
 		parts := strings.Split(out, " ")
@@ -178,7 +190,7 @@ func (m *DevEnvManager) GetFastRuntimes() []RuntimeSummary {
 		})
 	}
 
-	// 4. Rust
+	// 5. Rust
 	if cargoPath, err := exec.LookPath("cargo"); err == nil {
 		ver := strings.TrimPrefix(runCmdFast("cargo", "--version"), "cargo ")
 		list = append(list, RuntimeSummary{
@@ -233,6 +245,8 @@ func (m *DevEnvManager) scanEcosystemInternal(id string) (*EcosystemDetail, erro
 		env, caches = m.scanGolang()
 	case "rust":
 		env, caches = m.scanRust()
+	case "system":
+		env, caches = m.scanSystem()
 	default:
 		return nil, fmt.Errorf("未知生态环境 ID: %s", id)
 	}
@@ -296,7 +310,7 @@ func (m *DevEnvManager) GetOverview(forceRefresh ...bool) (*DevEnvOverview, erro
 		Caches:       make([]CacheItem, 0),
 	}
 
-	rawIds := []string{"nodejs", "python", "golang", "rust"}
+	rawIds := []string{"system", "nodejs", "python", "golang", "rust"}
 	type resItem struct {
 		id     string
 		detail *EcosystemDetail
@@ -444,6 +458,12 @@ func (m *DevEnvManager) InspectCachePackages(cacheID string) (*CacheInspectionRe
 		result.Path = filepath.Join(m.userHome, ".cargo", "git", "checkouts")
 		result.Packages = m.inspectDirectoryDirs(result.Path, 50)
 
+	case "apt_archives_cache":
+		result.CacheName = "APT 安装包缓存"
+		result.Category = "system"
+		result.Path = "/var/cache/apt/archives"
+		result.Packages = m.inspectAptArchives()
+
 	default:
 		return nil, fmt.Errorf("不支持深度透视该缓存目录: %s", cacheID)
 	}
@@ -541,6 +561,11 @@ func (m *DevEnvManager) DeleteCachedPackage(cacheID, rawPaths string) error {
 		filepath.Join(m.userHome, "miniconda3", "pkgs"),
 		filepath.Join(m.userHome, "anaconda3", "pkgs"),
 		filepath.Join(m.userHome, "miniforge3", "pkgs"),
+		"/var/cache/apt/archives",
+		"/var/cache/dnf",
+		"/var/cache/yum",
+		"/var/cache/apk",
+		"/var/cache/pacman/pkg",
 	}
 
 	for _, p := range paths {
@@ -552,12 +577,21 @@ func (m *DevEnvManager) DeleteCachedPackage(cacheID, rawPaths string) error {
 		isSafe := false
 		for _, root := range validRoots {
 			if strings.HasPrefix(targetPath, root) && len(targetPath) > len(root) {
-				isSafe = true
-				break
+				// If deleting from system cache root, only allow safe package files
+				if strings.HasPrefix(targetPath, "/var/cache/") {
+					ext := strings.ToLower(filepath.Ext(targetPath))
+					if ext == ".deb" || ext == ".rpm" || ext == ".apk" || strings.HasSuffix(targetPath, ".pkg.tar.zst") {
+						isSafe = true
+						break
+					}
+				} else {
+					isSafe = true
+					break
+				}
 			}
 		}
 		if !isSafe {
-			return fmt.Errorf("禁止删除白名单范围之外的系统目录: %s", targetPath)
+			return fmt.Errorf("禁止删除白名单范围之外的系统目录或非安全包文件: %s", targetPath)
 		}
 
 		// If go mod package (which are often read-only), chmod first before remove
@@ -1946,6 +1980,16 @@ func (m *DevEnvManager) CleanCaches(ids []string) (map[string]bool, []string, er
 			os.RemoveAll(filepath.Join(m.userHome, ".cargo", "git"))
 			results[id] = true
 			logs = append(logs, "[Cargo] 已清理 git 检出缓存")
+
+		case "apt_archives_cache", "apt_lists_cache", "yum_cache", "apk_cache", "pacman_cache", "systemd_journal_cache":
+			msg, cleanErr := m.cleanSystemCache(id)
+			if cleanErr == nil {
+				results[id] = true
+				logs = append(logs, msg)
+			} else {
+				results[id] = false
+				logs = append(logs, fmt.Sprintf("清理失败 [%s]: %v", id, cleanErr))
+			}
 		}
 	}
 

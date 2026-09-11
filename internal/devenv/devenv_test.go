@@ -26,7 +26,7 @@ func TestOverview(t *testing.T) {
 }
 
 func TestEcosystemDetail(t *testing.T) {
-	for _, id := range []string{"nodejs", "python", "golang", "rust"} {
+	for _, id := range []string{"nodejs", "python", "golang", "rust", "system"} {
 		detail, err := DefaultManager.GetEcosystemDetail(id)
 		if err != nil {
 			t.Fatalf("GetEcosystemDetail(%s) failed: %v", id, err)
@@ -70,8 +70,8 @@ func TestInspectCachePackages(t *testing.T) {
 
 func TestRegistries(t *testing.T) {
 	regs := DefaultManager.GetAllRegistries()
-	if len(regs) != 4 {
-		t.Fatalf("Expected 4 registries, got %d", len(regs))
+	if len(regs) != 5 {
+		t.Fatalf("Expected 5 registries, got %d", len(regs))
 	}
 
 	for cat, r := range regs {

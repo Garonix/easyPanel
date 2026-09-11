@@ -68,6 +68,7 @@ func (m *DevEnvManager) GetAllRegistries() map[string]EcosystemRegistryInfo {
 	res["python"] = m.GetPythonRegistry()
 	res["golang"] = m.GetGoRegistry()
 	res["rust"] = m.GetRustRegistry()
+	res["system"] = m.GetOSRegistry()
 	return res
 }
 
@@ -288,6 +289,8 @@ func (m *DevEnvManager) SetRegistry(category, rawURL string) error {
 		err = m.setGoRegistry(rawURL)
 	case "rust":
 		err = m.setRustRegistry(rawURL)
+	case "system":
+		err = m.setOSRegistry(rawURL)
 	default:
 		return fmt.Errorf("不支持设置该生态的镜像源: %s", category)
 	}
@@ -493,4 +496,265 @@ func isCustomRegistry(curr string, presets []RegistryPreset) bool {
 		}
 	}
 	return true
+}
+
+// getOSPresets returns well-known mirror presets for current Linux distribution
+func getOSPresets(osInfo OSInfo) []RegistryPreset {
+	switch osInfo.ID {
+	case "debian":
+		return []RegistryPreset{
+			{ID: "tuna", Name: "清华大学 TUNA (推荐)", URL: "https://mirrors.tuna.tsinghua.edu.cn/debian"},
+			{ID: "aliyun", Name: "阿里云镜像", URL: "https://mirrors.aliyun.com/debian"},
+			{ID: "tencent", Name: "腾讯云镜像", URL: "https://mirrors.cloud.tencent.com/debian"},
+			{ID: "huawei", Name: "华为云镜像", URL: "https://repo.huaweicloud.com/debian"},
+			{ID: "ustc", Name: "中科大 USTC", URL: "https://mirrors.ustc.edu.cn/debian"},
+			{ID: "official", Name: "Debian 官方源", URL: "http://deb.debian.org/debian"},
+		}
+	case "ubuntu":
+		return []RegistryPreset{
+			{ID: "tuna", Name: "清华大学 TUNA (推荐)", URL: "https://mirrors.tuna.tsinghua.edu.cn/ubuntu"},
+			{ID: "aliyun", Name: "阿里云镜像", URL: "https://mirrors.aliyun.com/ubuntu"},
+			{ID: "tencent", Name: "腾讯云镜像", URL: "https://mirrors.cloud.tencent.com/ubuntu"},
+			{ID: "huawei", Name: "华为云镜像", URL: "https://repo.huaweicloud.com/ubuntu"},
+			{ID: "ustc", Name: "中科大 USTC", URL: "https://mirrors.ustc.edu.cn/ubuntu"},
+			{ID: "official", Name: "Ubuntu 官方源", URL: "http://archive.ubuntu.com/ubuntu"},
+		}
+	case "centos", "rocky", "almalinux", "rhel", "fedora":
+		return []RegistryPreset{
+			{ID: "aliyun", Name: "阿里云镜像 (推荐)", URL: "https://mirrors.aliyun.com"},
+			{ID: "tuna", Name: "清华大学 TUNA", URL: "https://mirrors.tuna.tsinghua.edu.cn"},
+			{ID: "tencent", Name: "腾讯云镜像", URL: "https://mirrors.cloud.tencent.com"},
+		}
+	case "alpine":
+		return []RegistryPreset{
+			{ID: "tuna", Name: "清华大学 TUNA (推荐)", URL: "https://mirrors.tuna.tsinghua.edu.cn/alpine"},
+			{ID: "aliyun", Name: "阿里云镜像", URL: "https://mirrors.aliyun.com/alpine"},
+			{ID: "tencent", Name: "腾讯云镜像", URL: "https://mirrors.cloud.tencent.com/alpine"},
+		}
+	default:
+		return []RegistryPreset{
+			{ID: "tuna", Name: "清华大学 TUNA (通用)", URL: "https://mirrors.tuna.tsinghua.edu.cn"},
+			{ID: "aliyun", Name: "阿里云镜像 (通用)", URL: "https://mirrors.aliyun.com"},
+		}
+	}
+}
+
+// GetOSRegistry inspects current host OS software source
+func (m *DevEnvManager) GetOSRegistry() EcosystemRegistryInfo {
+	osInfo := getOSInfo()
+	presets := getOSPresets(osInfo)
+
+	pkgMgrDisplay := strings.ToUpper(osInfo.PkgManager)
+	if pkgMgrDisplay == "APT-GET" {
+		pkgMgrDisplay = "APT"
+	}
+	if pkgMgrDisplay == "" {
+		pkgMgrDisplay = "系统源"
+	}
+
+	info := EcosystemRegistryInfo{
+		Category:  "system",
+		Name:      fmt.Sprintf("%s 软件源 (%s)", osInfo.Name, pkgMgrDisplay),
+		Installed: osInfo.PkgManagerBin != "",
+		Presets:   presets,
+	}
+
+	current := ""
+	switch osInfo.PkgManager {
+	case "apt-get", "apt":
+		if data, err := os.ReadFile("/etc/apt/sources.list"); err == nil {
+			for _, line := range strings.Split(string(data), "\n") {
+				line = strings.TrimSpace(line)
+				if strings.HasPrefix(line, "deb ") {
+					fields := strings.Fields(line)
+					if len(fields) >= 2 {
+						current = strings.TrimRight(fields[1], "/")
+						break
+					}
+				}
+			}
+		}
+		if current == "" {
+			if data, err := os.ReadFile("/etc/apt/sources.list.d/ubuntu.sources"); err == nil {
+				for _, line := range strings.Split(string(data), "\n") {
+					line = strings.TrimSpace(line)
+					if strings.HasPrefix(line, "URIs:") {
+						parts := strings.SplitN(line, ":", 2)
+						if len(parts) == 2 {
+							fields := strings.Fields(parts[1])
+							if len(fields) > 0 {
+								current = strings.TrimRight(fields[0], "/")
+								break
+							}
+						}
+					}
+				}
+			}
+		}
+
+	case "apk":
+		if data, err := os.ReadFile("/etc/apk/repositories"); err == nil {
+			lines := strings.Split(string(data), "\n")
+			for _, l := range lines {
+				l = strings.TrimSpace(l)
+				if l != "" && !strings.HasPrefix(l, "#") {
+					current = l
+					break
+				}
+			}
+		}
+
+	case "dnf", "yum":
+		if entries, err := os.ReadDir("/etc/yum.repos.d"); err == nil {
+			for _, e := range entries {
+				if strings.HasSuffix(e.Name(), ".repo") {
+					if data, err := os.ReadFile(filepath.Join("/etc/yum.repos.d", e.Name())); err == nil {
+						for _, line := range strings.Split(string(data), "\n") {
+							line = strings.TrimSpace(line)
+							if strings.HasPrefix(line, "baseurl=") {
+								parts := strings.SplitN(line, "=", 2)
+								if len(parts) == 2 {
+									current = strings.TrimSpace(parts[1])
+									break
+								}
+							}
+						}
+					}
+				}
+				if current != "" {
+					break
+				}
+			}
+		}
+	}
+
+	if current == "" {
+		if len(presets) > 0 {
+			current = presets[0].URL
+		} else {
+			current = "官方默认源"
+		}
+	}
+
+	info.CurrentRegistry = current
+	info.IsCustom = isCustomRegistry(current, presets)
+	return info
+}
+
+func copyFile(src, dst string) error {
+	data, err := os.ReadFile(src)
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(dst, data, 0644)
+}
+
+func (m *DevEnvManager) setOSRegistry(targetURL string) error {
+	osInfo := getOSInfo()
+	targetURL = strings.TrimRight(strings.TrimSpace(targetURL), "/")
+
+	if !strings.HasPrefix(targetURL, "http://") && !strings.HasPrefix(targetURL, "https://") {
+		return fmt.Errorf("非法的软件源 URL，必须以 http:// 或 https:// 开头")
+	}
+
+	switch osInfo.PkgManager {
+	case "apt-get", "apt":
+		sourcesFile := "/etc/apt/sources.list"
+		ubuntuSources := "/etc/apt/sources.list.d/ubuntu.sources"
+
+		// 1. If Ubuntu 24.04+ deb822 format exists
+		if _, err := os.Stat(ubuntuSources); err == nil {
+			_ = copyFile(ubuntuSources, ubuntuSources+".easypanel.bak")
+			if data, err := os.ReadFile(ubuntuSources); err == nil {
+				lines := strings.Split(string(data), "\n")
+				for i, l := range lines {
+					if strings.HasPrefix(strings.TrimSpace(l), "URIs:") {
+						lines[i] = fmt.Sprintf("URIs: %s", targetURL)
+					}
+				}
+				if err := os.WriteFile(ubuntuSources, []byte(strings.Join(lines, "\n")), 0644); err != nil {
+					return fmt.Errorf("写入 %s 失败: %w", ubuntuSources, err)
+				}
+			}
+		}
+
+		// 2. Standard /etc/apt/sources.list
+		if _, err := os.Stat(sourcesFile); err == nil {
+			_ = copyFile(sourcesFile, sourcesFile+".easypanel.bak")
+			codename := osInfo.Codename
+			if codename == "" {
+				codename = "bookworm"
+			}
+
+			var newContent string
+			if osInfo.ID == "debian" {
+				secURL := targetURL + "-security"
+				if strings.Contains(targetURL, "aliyun.com") || strings.Contains(targetURL, "tencent.com") {
+					secURL = targetURL + "/debian-security"
+				}
+				newContent = fmt.Sprintf(`# Configured by easyPanel
+deb %s/ %s main contrib non-free non-free-firmware
+deb-src %s/ %s main contrib non-free non-free-firmware
+
+deb %s/ %s-updates main contrib non-free non-free-firmware
+deb-src %s/ %s-updates main contrib non-free non-free-firmware
+
+deb %s %s-security main contrib non-free non-free-firmware
+deb-src %s %s-security main contrib non-free non-free-firmware
+`, targetURL, codename, targetURL, codename, targetURL, codename, targetURL, codename, secURL, codename, secURL, codename)
+			} else if osInfo.ID == "ubuntu" {
+				newContent = fmt.Sprintf(`# Configured by easyPanel
+deb %s/ %s main restricted universe multiverse
+deb-src %s/ %s main restricted universe multiverse
+
+deb %s/ %s-updates main restricted universe multiverse
+deb-src %s/ %s-updates main restricted universe multiverse
+
+deb %s/ %s-backports main restricted universe multiverse
+deb-src %s/ %s-backports main restricted universe multiverse
+
+deb %s/ %s-security main restricted universe multiverse
+deb-src %s/ %s-security main restricted universe multiverse
+`, targetURL, codename, targetURL, codename, targetURL, codename, targetURL, codename, targetURL, codename, targetURL, codename, targetURL, codename, targetURL, codename)
+			} else {
+				if data, err := os.ReadFile(sourcesFile); err == nil {
+					lines := strings.Split(string(data), "\n")
+					for i, line := range lines {
+						trimmed := strings.TrimSpace(line)
+						if strings.HasPrefix(trimmed, "deb ") || strings.HasPrefix(trimmed, "deb-src ") {
+							fields := strings.Fields(trimmed)
+							if len(fields) >= 2 {
+								fields[1] = targetURL
+								lines[i] = strings.Join(fields, " ")
+							}
+						}
+					}
+					newContent = strings.Join(lines, "\n")
+				}
+			}
+
+			if err := os.WriteFile(sourcesFile, []byte(newContent), 0644); err != nil {
+				return fmt.Errorf("写入 sources.list 失败 (请确认 root 权限): %w", err)
+			}
+		}
+
+	case "apk":
+		apkFile := "/etc/apk/repositories"
+		if _, err := os.Stat(apkFile); err == nil {
+			_ = copyFile(apkFile, apkFile+".easypanel.bak")
+			alpineVer := "latest-stable"
+			if osInfo.VersionID != "" {
+				alpineVer = "v" + osInfo.VersionID
+			}
+			newContent := fmt.Sprintf("%s/%s/main\n%s/%s/community\n", targetURL, alpineVer, targetURL, alpineVer)
+			if err := os.WriteFile(apkFile, []byte(newContent), 0644); err != nil {
+				return fmt.Errorf("写入 repositories 失败: %w", err)
+			}
+		}
+
+	default:
+		return fmt.Errorf("当前系统 (%s) 暂不支持自动配置镜像源", osInfo.Name)
+	}
+
+	return nil
 }
