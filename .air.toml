@@ -1,0 +1,43 @@
+# Air 热重载配置文件 (https://github.com/air-verse/air)
+root = "."
+tmp_dir = "tmp"
+
+[build]
+  cmd = "go build -o ./tmp/main ./cmd/server"
+  bin = "./tmp/main"
+  entrypoint = ["./tmp/main"]
+  args_bin = ["-port", "9999", "-mode", "debug"]
+  delay = 500
+  exclude_dir = ["assets", "tmp", "vendor", "testdata", "web", ".git", "release"]
+  include_ext = ["go", "yaml", "yml", "json"]
+  exclude_file = ["easypanel", "easypanel_config.json", "finalpanel_config.json", "docker_scan_paths.json", "*.log"]
+  exclude_regex = ["_test\\.go$"]
+  exclude_unchanged = false
+  follow_symlink = false
+  kill_delay = "500ms"
+  log = "build-errors.log"
+  poll = false
+  poll_interval = 0
+  rerun = false
+  rerun_delay = 500
+  send_interrupt = true
+  stop_on_error = true
+
+[color]
+  app = ""
+  build = "yellow"
+  main = "magenta"
+  runner = "green"
+  watcher = "cyan"
+
+[log]
+  main_only = false
+  silent = false
+  time = false
+
+[misc]
+  clean_on_exit = true
+
+[screen]
+  clear_on_rebuild = false
+  keep_scroll = true

@@ -63,12 +63,6 @@ const cleanLog = ref('')
 const copiedPath = ref(null)
 const pkgSearch = ref('')
 
-// Package install modal
-const installModal = ref({
-  visible: false,
-  pkgName: '',
-  loading: false
-})
 
 // Single package action loading state { 'pkgName_action': true }
 const pkgActionLoading = ref({})
@@ -149,6 +143,48 @@ const distributionBars = computed(() => {
       }
     })
 })
+
+// Top disk consumers across all caches
+const topConsumers = computed(() => {
+  if (!overviewData.value?.caches) return []
+  return [...overviewData.value.caches]
+    .filter(c => c.size > 0)
+    .sort((a, b) => b.size - a.size)
+    .slice(0, 3)
+})
+
+// Elastic grid layout classes based on active item count
+const overviewGridColsClass = computed(() => {
+  const count = overviewData.value?.environments?.length || 0
+  if (count <= 1) return 'grid grid-cols-1'
+  if (count === 2) return 'grid grid-cols-1 md:grid-cols-2'
+  if (count === 3) return 'grid grid-cols-1 md:grid-cols-3'
+  return 'grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4'
+})
+
+const registriesGridColsClass = computed(() => {
+  const count = Object.keys(registries.value || {}).length
+  if (count <= 1) return 'grid grid-cols-1'
+  if (count === 2) return 'grid grid-cols-1 sm:grid-cols-2'
+  if (count === 3) return 'grid grid-cols-1 sm:grid-cols-3'
+  return 'grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4'
+})
+
+// Fastest registry preset based on tested latency
+const fastestPreset = computed(() => {
+  if (!currentRegistryInfo.value?.presets) return null
+  let minMs = Infinity
+  let fastest = null
+  for (const preset of currentRegistryInfo.value.presets) {
+    const item = latencyMap.value[preset.url]
+    if (item && item.ok && item.ms > 0 && item.ms < minMs) {
+      minMs = item.ms
+      fastest = preset
+    }
+  }
+  return fastest
+})
+
 
 // Filtered global packages in current ecosystem
 const filteredPackages = computed(() => {
@@ -594,25 +630,6 @@ function promptPackageUninstall(pkg) {
   }
 }
 
-async function handleInstallGlobalPackage() {
-  const name = installModal.value.pkgName.trim()
-  if (!name) return
-
-  const mgrKey = currentEnv.value.id === 'nodejs' ? 'npm' : 'pip'
-  installModal.value.loading = true
-  try {
-    const res = await actionDevEnvPackage(mgrKey, 'install', name)
-    emit('notify', { message: `已成功安装 ${name}`, type: 'success' })
-    if (res.output) cleanLog.value = res.output
-    installModal.value.visible = false
-    installModal.value.pkgName = ''
-    await loadEcosystemDetail(activeEnvId.value, true)
-  } catch (err) {
-    emit('notify', { message: `安装 ${name} 失败: ` + err.message, type: 'error' })
-  } finally {
-    installModal.value.loading = false
-  }
-}
 
 // Open Cache Packages Inspector
 async function openCacheInspector(cache) {
@@ -885,15 +902,6 @@ onMounted(() => {
           <span>全系统安全瘦身</span>
         </button>
 
-        <!-- Ecosystem Single Cleanup Button -->
-        <button
-          v-else-if="activeEnvId !== 'overview' && currentEnv?.cacheSize > 0"
-          @click="promptCleanCurrentEnv"
-          class="flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium bg-amber-500/10 hover:bg-amber-500/20 text-amber-600 dark:text-amber-400 border border-amber-500/30 transition-colors btn-interaction whitespace-nowrap cursor-pointer"
-        >
-          <Trash2 class="w-3.5 h-3.5" />
-          <span>清理缓存</span>
-        </button>
 
         <!-- Refresh Button -->
         <button
@@ -999,8 +1007,44 @@ onMounted(() => {
         </div>
       </div>
 
+      <!-- Top Disk Consumers Preview (主要空间占用前置洞察) -->
+      <div v-if="topConsumers.length > 0" class="card-base p-4 space-y-2.5 font-sans">
+        <div class="flex items-center justify-between text-xs">
+          <div class="flex items-center gap-1.5 font-medium text-neutral-700 dark:text-neutral-300">
+            <HardDrive class="w-3.5 h-3.5 text-indigo-500" />
+            <span>主要空间占用</span>
+          </div>
+          <span class="text-[11px] text-neutral-400 font-mono">前 {{ topConsumers.length }} 大缓存目录</span>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+          <div 
+            v-for="item in topConsumers" 
+            :key="item.id"
+            class="p-3 rounded-xl bg-neutral-50/80 dark:bg-neutral-950/50 border border-neutral-200/70 dark:border-neutral-800/70 flex items-center justify-between gap-2"
+          >
+            <div class="min-w-0">
+              <div class="flex items-center gap-1.5">
+                <span class="w-2 h-2 rounded-full flex-shrink-0" :class="getCategoryDot(item.category)"></span>
+                <span class="font-bold text-xs text-neutral-900 dark:text-white truncate">{{ item.name }}</span>
+              </div>
+              <div class="text-[11px] text-neutral-400 font-mono truncate mt-0.5" :title="item.path">{{ item.path }}</div>
+            </div>
+            <div class="flex flex-col items-end flex-shrink-0">
+              <span class="font-bold text-xs font-mono text-neutral-900 dark:text-white">{{ formatBytes(item.size) }}</span>
+              <button 
+                @click="activeEnvId = item.category" 
+                class="text-[10px] text-indigo-600 dark:text-indigo-400 hover:underline cursor-pointer mt-0.5"
+              >
+                查看 →
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+
       <!-- Ecosystem Matrix Cards (Elastic Layout) -->
-      <div v-if="overviewData?.environments?.length > 0" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+      <div v-if="overviewData?.environments?.length > 0" :class="overviewGridColsClass" class="gap-4">
         <div 
           v-for="env in overviewData.environments" 
           :key="env.id"
@@ -1062,7 +1106,7 @@ onMounted(() => {
           <span class="text-xs text-neutral-400">点击各生态卡片可一键切换或输入私有源</span>
         </div>
 
-        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+        <div :class="registriesGridColsClass" class="gap-3">
           <div 
             v-for="(reg, cat) in registries" 
             :key="cat"
@@ -1138,7 +1182,8 @@ onMounted(() => {
               </span>
             </div>
 
-            <div v-if="currentEnv.versions?.length > 0" class="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-36 overflow-y-auto custom-scrollbar pr-0.5">
+            <!-- Multi-version list -->
+            <div v-if="currentEnv.versions?.length > 1" class="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-36 overflow-y-auto custom-scrollbar pr-0.5">
               <div 
                 v-for="ver in currentEnv.versions" 
                 :key="ver.version"
@@ -1180,8 +1225,16 @@ onMounted(() => {
               </div>
             </div>
 
-            <div v-else class="text-xs text-neutral-400 py-1 font-mono">
-              单版本
+            <!-- Single version balanced preview -->
+            <div v-else class="flex items-center justify-between p-3 rounded-xl bg-neutral-50/80 dark:bg-neutral-950/60 border border-neutral-200/80 dark:border-neutral-800/80 text-xs font-mono">
+              <div class="flex items-center gap-2 truncate">
+                <span class="w-2 h-2 rounded-full bg-emerald-500 flex-shrink-0"></span>
+                <span class="font-bold text-neutral-800 dark:text-neutral-200 truncate">{{ currentEnv.mainVersion || '已安装' }}</span>
+                <span class="text-[10px] text-neutral-400 font-sans">单一版本</span>
+              </div>
+              <span class="text-[10px] text-neutral-400 font-mono">
+                {{ currentEnv.binPath?.includes('.nvm') ? 'NVM 托管' : currentEnv.binPath?.includes('.cargo') ? 'Cargo 托管' : '系统原生' }}
+              </span>
             </div>
           </div>
         </div>
@@ -1265,7 +1318,18 @@ onMounted(() => {
           </div>
 
           <!-- Actions -->
-          <div class="flex items-center gap-2">
+          <div class="flex items-center gap-2 flex-wrap">
+            <button
+              v-if="fastestPreset && !isCurrentPreset(currentRegistryInfo.currentRegistry, fastestPreset.url)"
+              @click="handleSwitchRegistry(currentRegistryInfo.category, fastestPreset.url)"
+              :disabled="registrySwitching"
+              class="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-medium bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30 transition-colors cursor-pointer"
+              :title="`一键切换至最快源: ${fastestPreset.name} (${latencyMap[fastestPreset.url]?.ms}ms)`"
+            >
+              <Zap class="w-3.5 h-3.5 text-emerald-500" />
+              <span>推荐最快: {{ fastestPreset.name.split(' ')[0] }} ({{ latencyMap[fastestPreset.url]?.ms }}ms)</span>
+            </button>
+
             <button
               @click="testAllPresetsLatency(currentRegistryInfo.category)"
               class="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-medium bg-neutral-100 hover:bg-neutral-200 dark:bg-neutral-800 dark:hover:bg-neutral-700 text-neutral-700 dark:text-neutral-300 transition-colors cursor-pointer"
@@ -1347,7 +1411,18 @@ onMounted(() => {
             <HardDrive class="w-4 h-4 text-indigo-500" />
             <h4 class="font-bold text-xs text-neutral-900 dark:text-white">缓存</h4>
           </div>
-          <span class="text-xs text-neutral-400 font-mono">{{ currentEnvCaches.length }} 项</span>
+          <div class="flex items-center gap-2.5">
+            <span class="text-xs text-neutral-400 font-mono">{{ currentEnvCaches.length }} 项</span>
+            <button
+              v-if="currentEnv?.cacheSize > 0"
+              @click="promptCleanCurrentEnv"
+              class="flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-medium bg-amber-500/10 hover:bg-amber-500/20 text-amber-600 dark:text-amber-400 border border-amber-500/30 transition-colors btn-interaction whitespace-nowrap cursor-pointer"
+              title="一键清理该生态全部缓存"
+            >
+              <Trash2 class="w-3 h-3" />
+              <span>清理全部</span>
+            </button>
+          </div>
         </div>
 
         <div class="overflow-x-auto">
@@ -1460,16 +1535,7 @@ onMounted(() => {
               </button>
             </div>
 
-            <!-- Install global package button -->
-            <button
-              v-if="currentEnv.id === 'nodejs' || currentEnv.id === 'python'"
-              @click="installModal.visible = true"
-              class="flex items-center gap-1 px-2.5 py-1 text-xs font-medium rounded-lg bg-neutral-100 hover:bg-neutral-200 dark:bg-neutral-800 dark:hover:bg-neutral-700 text-neutral-700 dark:text-neutral-200 transition-colors cursor-pointer"
-              title="安装全局工具"
-            >
-              <Plus class="w-3.5 h-3.5" />
-              <span>安装</span>
-            </button>
+
           </div>
         </div>
 
@@ -1645,6 +1711,7 @@ onMounted(() => {
                       v-if="hasRemovableOnCurrentPage"
                       @click="toggleSelectAllCurrentPage" 
                       class="text-neutral-400 hover:text-neutral-700 dark:hover:text-neutral-200 cursor-pointer"
+                      title="全选/取消全选当前页 (50项)"
                     >
                       <CheckSquare v-if="isAllCurrentPageSelected" class="w-4 h-4 text-indigo-500" />
                       <Square v-else class="w-4 h-4" />
@@ -1745,9 +1812,17 @@ onMounted(() => {
           <div class="p-3 px-5 border-t border-neutral-200 dark:border-neutral-800 flex items-center justify-between text-xs text-neutral-500 bg-neutral-50/50 dark:bg-neutral-950/40 flex-wrap gap-2">
             <!-- Left: Batch Selection Status -->
             <div class="flex items-center gap-3">
-              <span v-if="selectedInspectPkgs.length > 0" class="font-mono text-neutral-800 dark:text-neutral-200">
-                已选 <strong>{{ selectedInspectPkgs.length }}</strong> 项 (共 {{ formatBytes(totalSelectedInspectSize) }})
-              </span>
+              <div v-if="selectedInspectPkgs.length > 0" class="flex items-center gap-2 font-mono">
+                <span class="text-neutral-800 dark:text-neutral-200">
+                  已选 <strong>{{ selectedInspectPkgs.length }}</strong> 项 (共 {{ formatBytes(totalSelectedInspectSize) }})
+                </span>
+                <button
+                  @click="selectedInspectPkgs = []"
+                  class="text-[11px] text-neutral-400 hover:text-neutral-700 dark:hover:text-neutral-200 underline cursor-pointer"
+                >
+                  清空
+                </button>
+              </div>
               <span v-else>
                 共 {{ filteredInspectPackages.length }} 个包体
               </span>
@@ -1795,52 +1870,7 @@ onMounted(() => {
       </div>
     </Teleport>
 
-    <!-- Global Package Quick Install Modal -->
-    <Teleport to="body">
-      <div 
-        v-if="installModal.visible"
-        class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/15 dark:bg-black/35 backdrop-blur-md animate-in fade-in"
-      >
-        <div class="w-full max-w-md bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 rounded-2xl shadow-2xl p-5 space-y-4 animate-in zoom-in-95">
-          <div class="flex items-center justify-between">
-            <h3 class="font-bold text-sm text-neutral-900 dark:text-white">
-              安装全局工具 ({{ currentEnv?.id === 'nodejs' ? 'npm' : 'pip' }})
-            </h3>
-            <button @click="installModal.visible = false" class="text-neutral-400 hover:text-neutral-700 dark:hover:text-neutral-200">
-              <X class="w-4 h-4" />
-            </button>
-          </div>
 
-          <div class="space-y-1.5">
-            <label class="text-xs text-neutral-500">包名</label>
-            <input
-              v-model="installModal.pkgName"
-              @keydown.enter="handleInstallGlobalPackage"
-              type="text"
-              placeholder="例如 tsx / pytest..."
-              class="w-full px-3 py-2 text-xs rounded-xl bg-neutral-50 dark:bg-neutral-950 border border-neutral-200 dark:border-neutral-800 text-neutral-900 dark:text-white placeholder:text-neutral-400 focus:outline-none"
-            />
-          </div>
-
-          <div class="flex items-center justify-end gap-2 pt-2">
-            <button
-              @click="installModal.visible = false"
-              class="px-3.5 py-1.5 text-xs rounded-xl bg-neutral-100 dark:bg-neutral-800 text-neutral-700 dark:text-neutral-300 font-medium cursor-pointer"
-            >
-              取消
-            </button>
-            <button
-              @click="handleInstallGlobalPackage"
-              :disabled="!installModal.pkgName.trim() || installModal.loading"
-              class="px-4 py-1.5 text-xs rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-medium transition-colors disabled:opacity-50 flex items-center gap-1.5 cursor-pointer"
-            >
-              <RefreshCw v-if="installModal.loading" class="w-3.5 h-3.5 animate-spin" />
-              <span>{{ installModal.loading ? '正在安装...' : '安装' }}</span>
-            </button>
-          </div>
-        </div>
-      </div>
-    </Teleport>
 
     <!-- Reusable Confirmation Modal -->
     <ConfirmModal

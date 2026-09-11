@@ -21,3 +21,7 @@ finalpanel_config.json
 .idea/
 .DS_Store
 *.swp
+
+# Dev & Air reload
+tmp/
+build-errors.log

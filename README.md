@@ -76,6 +76,21 @@ curl -fsSL https://raw.githubusercontent.com/Garonix/easyPanel/main/install.sh |
 
 ---
 
+## 本地开发调试 (热重载)
+
+本项目提供全栈双向热重载脚本，杜绝每次修改代码重复编译：
+
+```bash
+# 一键启动全栈热重载开发环境 (前端 Vite HMR + 后端 Go Air)
+./dev.sh
+```
+
+- **前端热更新**：访问 `http://localhost:5173`，修改 `web/src` 源码毫秒级免刷新生效；
+- **后端热重启**：修改 `cmd/` 或 `internal/` 的 Go 源码自动重新编译并平滑重启；
+- **单端调试**：支持 `./dev.sh backend`（仅后端）或 `./dev.sh frontend`（仅前端）。
+
+---
+
 ## 手动编译与运行
 
 如需从源码编译构建 easyPanel，需提前准备 Node.js (>= 18) 与 Go (>= 1.22) 环境：
